@@ -1,0 +1,83 @@
+﻿#pragma once
+
+#include "vk_types.h"
+#include "vk_images.h"
+#include "vk_buffers.h"
+#include "vk_initializers.h"
+#include "vk_descriptors.h"
+#include "vk_pipelines.h"
+#include "vk_swapchain.h"
+
+#include "imgui.h"
+#include "imgui_impl_sdl2.h"
+#include "imgui_impl_vulkan.h"
+
+constexpr unsigned int FRAME_OVERLAP = 2;
+
+struct FrameData {
+    VkSemaphore _swapchain_semaphore;
+    VkFence _render_fence;
+
+    VkCommandPool _command_pool;
+    VkCommandBuffer _main_command_buffer;
+
+    DeletionQueue _deletion_queue;
+    DescriptorAllocatorGrowable _frame_descriptors;
+};
+
+class VulkanEngine {
+public:
+    bool _is_initialized{ false };
+    int _frame_number{ 0 };
+    bool stop_rendering{ false };
+    bool resize_requested{ false };
+
+    void init();
+    void cleanup();
+    void draw();
+    void run();
+
+    Context _context;
+    VulkanSwapchain _vk_swapchain;
+
+    FrameData _frames[FRAME_OVERLAP];
+    FrameData& get_current_frame() { return _frames[_frame_number % FRAME_OVERLAP]; }
+
+    VkQueue _graphics_queue;
+    uint32_t _graphics_queue_family;
+
+    DeletionQueue _main_deletion_queue;
+
+    AllocatedImage _draw_image;
+    VkExtent2D _draw_extent;
+
+    DescriptorAllocator _global_descriptor_allocator;
+    VkDescriptorSet _draw_image_descriptors;
+    VkDescriptorSetLayout _draw_image_descriptor_layout;
+
+    VkPipeline _compute_pipeline;
+    VkPipelineLayout _compute_pipeline_layout;
+
+    VkFence _imm_fence;
+    VkCommandBuffer _imm_command_buffer;
+    VkCommandPool _imm_command_pool;
+
+    std::chrono::steady_clock::time_point prev_time = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point curr_time;
+    int frame_time = 0;
+
+private:
+    void init_vulkan();
+    void init_images();
+    void init_commands();
+    void init_sync_structures();
+    void init_descriptors();
+    void init_pipelines();
+    void init_compute_pipeline();
+    void init_imgui();
+
+    void draw_compute(VkCommandBuffer cmd);
+    void draw_imgui(VkCommandBuffer cmd, VkImageView targetImageView);
+
+    void immediate_submit(std::function<void(VkCommandBuffer cmd)>&& function);
+};

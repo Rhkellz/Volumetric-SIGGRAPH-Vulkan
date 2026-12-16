@@ -1,0 +1,55 @@
+# Build folders
+build/
+out/
+bin/
+Debug/
+Release/
+RelWithDebInfo/
+MinSizeRel/
+x64/
+x86/
+Win32/
+
+# Visual Studio
+.vs/
+*.sln
+*.vcxproj
+*.vcxproj.filters
+*.vcxproj.user
+*.user
+*.suo
+*.VC.db
+*.VC.opendb
+*.ipch
+*.tlog
+*.log
+
+# CMake
+CMakeFiles/
+CMakeCache.txt
+CMakeUserPresets.json
+cmake_install.cmake
+compile_commands.json
+Makefile
+_deps/
+
+# Compiled binaries & intermediates
+*.exe
+*.dll
+*.lib
+*.exp
+*.obj
+*.pdb
+*.ilk
+*.idb
+*.iobj
+*.ipdb
+
+# Vulkan & ImGui runtime artifacts
+*.spv
+imgui.ini
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
