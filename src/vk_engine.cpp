@@ -108,7 +108,8 @@ void VulkanEngine::init_images() {
     int drawable_height;
     SDL_Vulkan_GetDrawableSize(_context.window, &drawable_width, &drawable_height);
 
-    VkExtent3D draw_image_extent = {drawable_width, drawable_height, 1};
+    VkExtent3D draw_image_extent = {static_cast<uint32_t>(drawable_width), 
+        static_cast<uint32_t>(drawable_height), 1};
 
     VkImageUsageFlags draw_image_flags{};
     draw_image_flags |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
@@ -117,7 +118,7 @@ void VulkanEngine::init_images() {
 
     _draw_image = vkutil::create_image(_context, draw_image_extent, draw_image_format, draw_image_flags);
 
-    _main_deletion_queue.push_function([=]() {
+    _main_deletion_queue.push_function([=, this]() {
         vkutil::destroy_image(_context, _draw_image);
         });
 }
@@ -131,7 +132,7 @@ void VulkanEngine::init_commands() {
     for (int i = 0; i < FRAME_OVERLAP; i++) {
         VK_CHECK(vkCreateCommandPool(_context.device, &command_pool_info, nullptr, &_frames[i]._command_pool));
 
-        _main_deletion_queue.push_function([=]() {
+        _main_deletion_queue.push_function([=, this]() {
             vkDestroyCommandPool(_context.device, _frames[i]._command_pool, nullptr);
             });
 
@@ -144,7 +145,7 @@ void VulkanEngine::init_commands() {
     VkCommandBufferAllocateInfo cmd_alloc_info = vkinit::command_buffer_allocate_info(_imm_command_pool, 1);
     VK_CHECK(vkAllocateCommandBuffers(_context.device, &cmd_alloc_info, &_imm_command_buffer));
 
-    _main_deletion_queue.push_function([=]() {
+    _main_deletion_queue.push_function([=, this]() {
         vkDestroyCommandPool(_context.device, _imm_command_pool, nullptr);
         });
 }
@@ -159,14 +160,14 @@ void VulkanEngine::init_sync_structures() {
         VK_CHECK(vkCreateFence(_context.device, &fence_create_info, nullptr, &_frames[i]._render_fence));
         VK_CHECK(vkCreateSemaphore(_context.device, &semaphore_create_info, nullptr, &_frames[i]._swapchain_semaphore));
 
-        _main_deletion_queue.push_function([=]() {
+        _main_deletion_queue.push_function([=, this]() {
             vkDestroyFence(_context.device, _frames[i]._render_fence, nullptr);
             vkDestroySemaphore(_context.device, _frames[i]._swapchain_semaphore, nullptr);
             });
     }
 
     VK_CHECK(vkCreateFence(_context.device, &fence_create_info, nullptr, &_imm_fence));
-    _main_deletion_queue.push_function([=]() {
+    _main_deletion_queue.push_function([=, this]() {
         vkDestroyFence(_context.device, _imm_fence, nullptr);
         _vk_swapchain.destroy_present_semaphores();
         });
