@@ -1,4 +1,7 @@
-﻿#define VMA_IMPLEMENTATION
+﻿#include "vk_buffers.h"
+#include "vk_types.h"
+#include "vulkan/vulkan_core.h"
+#define VMA_IMPLEMENTATION
 #include "vk_mem_alloc.h"
 
 #include "vk_engine.h"
@@ -13,7 +16,7 @@ constexpr bool bUseValidationLayers = true;
 void VulkanEngine::init() {
     init_vulkan();
     _vk_swapchain.init_swapchain(_context);
-    init_images();
+    init_buffers();
     init_commands();
     init_sync_structures();
     init_descriptors();
@@ -75,13 +78,21 @@ void VulkanEngine::init_vulkan() {
     features12.descriptorIndexing = true;
 
     vkb::PhysicalDeviceSelector selector{ vkb_inst };
-    vkb::PhysicalDevice physical_device = selector
+    auto devices = selector
         .set_minimum_version(1, 3)
         .set_required_features_13(features13)
         .set_required_features_12(features12)
         .set_surface(context.surface)
-        .select()
+        .select_devices()
         .value();
+
+    vkb::PhysicalDevice physical_device = devices.front();
+    for (const auto& dev : devices) {
+        if (!dev.is_extension_present("VK_KHR_portability_subset")) {
+            physical_device = dev;
+            break;
+        }
+    }
 
     vkb::DeviceBuilder device_builder{ physical_device };
     vkb::Device vkbDevice = device_builder.build().value();
@@ -102,7 +113,7 @@ void VulkanEngine::init_vulkan() {
     vmaCreateAllocator(&allocatorInfo, &_context.allocator);
 }
 
-void VulkanEngine::init_images() {
+void VulkanEngine::init_buffers() {
     VkFormat draw_image_format = VK_FORMAT_R16G16B16A16_SFLOAT;
     int drawable_width;
     int drawable_height;
@@ -121,6 +132,17 @@ void VulkanEngine::init_images() {
     _main_deletion_queue.push_function([=, this]() {
         vkutil::destroy_image(_context, _draw_image);
         });
+
+    
+    for (int i = 0; i < FRAME_OVERLAP; i++) {
+        VkBufferUsageFlags cam_buf_flags{};
+        cam_buf_flags |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+        _frames[i]._camera_data_buffer = vkutil::create_buffer(_context, sizeof(CameraData), cam_buf_flags, VMA_MEMORY_USAGE_CPU_TO_GPU);
+
+        _main_deletion_queue.push_function([=, this]() {
+        vkutil::destroy_buffer(_context, _frames[i]._camera_data_buffer);
+        });
+    }
 }
 
 void VulkanEngine::init_commands() {
@@ -174,9 +196,10 @@ void VulkanEngine::init_sync_structures() {
 }
 
 void VulkanEngine::init_descriptors() {
-    // Global pool for persistent descriptors (draw image)
+    // Global pool for persistent descriptors
     std::vector<DescriptorAllocator::PoolSizeRatio> sizes = {
-        { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1 }
+        { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1 },
+        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1}
     };
     _global_descriptor_allocator.init_pool(_context.device, 10, sizes);
 
@@ -184,6 +207,12 @@ void VulkanEngine::init_descriptors() {
         DescriptorLayoutBuilder builder;
         builder.add_binding(0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
         _draw_image_descriptor_layout = builder.build(_context.device, VK_SHADER_STAGE_COMPUTE_BIT);
+    }
+
+    {
+        DescriptorLayoutBuilder builder;
+        builder.add_binding(0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
+        _camera_data_descriptor_layout = builder.build(_context.device, VK_SHADER_STAGE_COMPUTE_BIT);
     }
 
     _draw_image_descriptors = _global_descriptor_allocator.allocate(_context.device, _draw_image_descriptor_layout);
@@ -205,9 +234,10 @@ void VulkanEngine::init_descriptors() {
     _main_deletion_queue.push_function([&]() {
         _global_descriptor_allocator.destroy_pool(_context.device);
         vkDestroyDescriptorSetLayout(_context.device, _draw_image_descriptor_layout, nullptr);
+        vkDestroyDescriptorSetLayout(_context.device, _camera_data_descriptor_layout, nullptr);
         });
 
-    // Per-frame growable descriptor pools (ready for future uniforms/buffers)
+    // Per-frame growable descriptor pools
     for (int i = 0; i < FRAME_OVERLAP; i++) {
         std::vector<DescriptorAllocatorGrowable::PoolSizeRatio> frame_sizes = {
             { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 },
@@ -218,6 +248,23 @@ void VulkanEngine::init_descriptors() {
 
         _frames[i]._frame_descriptors = DescriptorAllocatorGrowable{};
         _frames[i]._frame_descriptors.init(_context.device, 100, frame_sizes);
+
+        _frames[i]._camera_data_descriptors = _global_descriptor_allocator.allocate(_context.device, _camera_data_descriptor_layout);
+
+        VkDescriptorBufferInfo cam_buf_info{};
+        cam_buf_info.buffer = _frames[i]._camera_data_buffer.buffer;
+        cam_buf_info.offset = 0;
+        cam_buf_info.range = VK_WHOLE_SIZE;
+
+        VkWriteDescriptorSet camera_data_write{};
+        camera_data_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        camera_data_write.dstBinding = 0;
+        camera_data_write.dstSet = _frames[i]._camera_data_descriptors;
+        camera_data_write.descriptorCount = 1;
+        camera_data_write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        camera_data_write.pBufferInfo = &cam_buf_info;
+
+        vkUpdateDescriptorSets(_context.device, 1, &camera_data_write, 0, nullptr);
 
         _main_deletion_queue.push_function([&, i]() {
             _frames[i]._frame_descriptors.destroy_pools(_context.device);
@@ -230,10 +277,12 @@ void VulkanEngine::init_pipelines() {
 }
 
 void VulkanEngine::init_compute_pipeline() {
+
+    VkDescriptorSetLayout layouts[] = {_draw_image_descriptor_layout, _camera_data_descriptor_layout};
     VkPipelineLayoutCreateInfo compute_layout{};
     compute_layout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    compute_layout.pSetLayouts = &_draw_image_descriptor_layout;
-    compute_layout.setLayoutCount = 1;
+    compute_layout.pSetLayouts = layouts;
+    compute_layout.setLayoutCount = 2;
 
     VkPushConstantRange push_constant{};
     push_constant.offset = 0;
@@ -358,7 +407,7 @@ void VulkanEngine::run() {
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
 
-        if (ImGui::Begin("Pathtracer")) {
+        if (ImGui::Begin("Stats")) {
             ImGui::Text("Frame Time: %d ms", frame_time);
         }
         ImGui::End();
@@ -369,8 +418,25 @@ void VulkanEngine::run() {
     }
 }
 
+void VulkanEngine::prepare_shader_data() {
+    CameraData cam_data;
+    cam_data.camera_pos = glm::vec3(-10.0, 4.0, 0.0);
+    cam_data.camera_forward = glm::vec3(0.1, 0.1, -0.5);
+    cam_data.camera_up = glm::vec3(0.0, 1.0, 0.0);
+    cam_data.camera_right = glm::vec3(1.0, 0.0, 0.5);
+
+    void* data;
+    vmaMapMemory(_context.allocator, get_current_frame()._camera_data_buffer.allocation, &data);
+
+    std::memcpy(data, &cam_data, sizeof(CameraData));
+
+    vmaUnmapMemory(_context.allocator, get_current_frame()._camera_data_buffer.allocation);
+}
+
 void VulkanEngine::draw() {
     VK_CHECK(vkWaitForFences(_context.device, 1, &get_current_frame()._render_fence, true, std::numeric_limits<uint64_t>::max()));
+
+    prepare_shader_data();
 
     get_current_frame()._deletion_queue.flush();
     get_current_frame()._frame_descriptors.clear_pools(_context.device);
@@ -449,7 +515,10 @@ void VulkanEngine::draw() {
 
 void VulkanEngine::draw_compute(VkCommandBuffer cmd) {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, _compute_pipeline);
+
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, _compute_pipeline_layout, 0, 1, &_draw_image_descriptors, 0, nullptr);
+    VkDescriptorSet curr_cam_set = get_current_frame()._camera_data_descriptors;
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, _compute_pipeline_layout, 1, 1, &curr_cam_set, 0, nullptr);
 
     PushConstants pc = { _frame_number };
 

@@ -1,16 +1,25 @@
 ﻿module common;
 
+public struct PushConstants {
+    public uint frame;
+}
+
+public struct CameraData {
+    public float3 camera_pos;
+    float pad1;
+    public float3 camera_forward;
+    float pad2;
+    public float3 camera_up;
+    float pad3;
+    public float3 camera_right;
+    float pad4;
+}
+
 public static const float PI = float.getPi();
 
 public static const float TAN_HALF_FOV = 0.37735026918962576;
 
 public static const float EXPOSURE = 2.3;
-
-// Camera Parameters
-public static const float3 CAMERA_POS = normalize(float3(-10.0, 4.0, 0.0));
-public static const float3 CAMERA_DIR = normalize(float3(0.1, 0.1, -0.5));
-public static const float3 CAMERA_UP = normalize(float3(0.0, 1.0, 0.0));
-public static const float3 CAMERA_RIGHT = normalize(float3(1.0, 0.0, 0.5));
 
 // Sun Parameters
 public static const float3 SUN_DIR = normalize(float3(0.290204, 0.04, -0.955741));
@@ -81,10 +90,10 @@ public float map(float3 p) {
     return sdfSphere(p, CLOUD_CENTER, CLOUD_RADIUS / 1.3);
 }
 
-public float3 generateRay(float2 fragCoord, uint2 imageDim) {
+public float3 generateRay(float2 fragCoord, uint2 imageDim, CameraData camData) {
     float2 uv = (fragCoord * 2.0 - imageDim.xy) / imageDim.y;
-    return normalize(CAMERA_DIR + uv.x * TAN_HALF_FOV * CAMERA_RIGHT
-                                - uv.y * TAN_HALF_FOV * CAMERA_UP);
+    return normalize(camData.camera_forward + uv.x * TAN_HALF_FOV * camData.camera_right
+                                - uv.y * TAN_HALF_FOV * camData.camera_up);
 }
 
 public bool intersectSphere(float3 ro, float3 rd, float3 center, float R, out float t0, out float t1) {

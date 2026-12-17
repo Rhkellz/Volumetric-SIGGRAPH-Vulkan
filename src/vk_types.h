@@ -76,3 +76,14 @@ struct AllocatedBuffer {
 struct PushConstants {
     unsigned int frame;
 };
+
+struct CameraData {
+    glm::vec3 camera_pos;
+    float pad1 = 0.0;
+    glm::vec3 camera_forward;
+    float pad2 = 0.0;
+    glm::vec3 camera_up;
+    float pad3 = 0.0;
+    glm::vec3 camera_right;
+    float pad4 = 0.0;
+};

@@ -23,6 +23,10 @@ struct FrameData {
 
     DeletionQueue _deletion_queue;
     DescriptorAllocatorGrowable _frame_descriptors;
+
+    VkDescriptorSet _camera_data_descriptors;
+
+    AllocatedBuffer _camera_data_buffer;
 };
 
 class VulkanEngine {
@@ -52,8 +56,9 @@ public:
     VkExtent2D _draw_extent;
 
     DescriptorAllocator _global_descriptor_allocator;
-    VkDescriptorSet _draw_image_descriptors;
     VkDescriptorSetLayout _draw_image_descriptor_layout;
+    VkDescriptorSetLayout _camera_data_descriptor_layout;
+    VkDescriptorSet _draw_image_descriptors;
 
     VkPipeline _compute_pipeline;
     VkPipelineLayout _compute_pipeline_layout;
@@ -68,13 +73,15 @@ public:
 
 private:
     void init_vulkan();
-    void init_images();
+    void init_buffers();
     void init_commands();
     void init_sync_structures();
     void init_descriptors();
     void init_pipelines();
     void init_compute_pipeline();
     void init_imgui();
+
+    void prepare_shader_data();
 
     void draw_compute(VkCommandBuffer cmd);
     void draw_imgui(VkCommandBuffer cmd, VkImageView targetImageView);

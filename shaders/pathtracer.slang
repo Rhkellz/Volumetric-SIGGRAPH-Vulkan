@@ -1,10 +1,8 @@
 ﻿import common;
 
-struct PushConstants {
-    uint frame;
-}
-
 [[vk::binding(0, 0)]] RWTexture2D<float4> image;
+
+[[vk::binding(0, 1)]] ConstantBuffer<CameraData> camData;
 
 [vk::push_constant]
 uniform PushConstants push_constants;
@@ -564,8 +562,8 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID) {
     rng.state = rng_seed(uint2(pixelCoord), imageDim, uint(push_constants.frame));
 
     pixelCoord += float2(rng.rand() - 0.5, rng.rand() - 0.5);
-    float3 ro = CAMERA_POS;
-    float3 rd = generateRay(float2(pixelCoord), imageDim);
+    float3 ro = camData.camera_pos;
+    float3 rd = generateRay(float2(pixelCoord), imageDim, camData);
 
     float tAtmo0, tAtmo1, tGround0, tGround1;
     bool hitGroundFlag;
