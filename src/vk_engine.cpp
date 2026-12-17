@@ -235,6 +235,14 @@ void VulkanEngine::init_compute_pipeline() {
     compute_layout.pSetLayouts = &_draw_image_descriptor_layout;
     compute_layout.setLayoutCount = 1;
 
+    VkPushConstantRange push_constant{};
+    push_constant.offset = 0;
+    push_constant.size = sizeof(PushConstants);
+    push_constant.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+
+    compute_layout.pPushConstantRanges = &push_constant;
+    compute_layout.pushConstantRangeCount = 1;
+
     VK_CHECK(vkCreatePipelineLayout(_context.device, &compute_layout, nullptr, &_compute_pipeline_layout));
 
     VkShaderModule compute_shader;
@@ -442,6 +450,10 @@ void VulkanEngine::draw() {
 void VulkanEngine::draw_compute(VkCommandBuffer cmd) {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, _compute_pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, _compute_pipeline_layout, 0, 1, &_draw_image_descriptors, 0, nullptr);
+
+    PushConstants pc = { _frame_number };
+
+    vkCmdPushConstants(cmd, _compute_pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushConstants), &pc);
 
     uint32_t group_x = (_draw_extent.width + 15) / 16;
     uint32_t group_y = (_draw_extent.height + 15) / 16;

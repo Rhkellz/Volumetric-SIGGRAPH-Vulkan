@@ -72,3 +72,7 @@ struct AllocatedBuffer {
     VmaAllocation allocation;
     VmaAllocationInfo info;
 };
+
+struct PushConstants {
+    unsigned int frame;
+};
