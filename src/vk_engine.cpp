@@ -316,7 +316,7 @@ void VulkanEngine::init_imgui() {
     ImGui_ImplVulkan_Init(&init_info);
     ImGui_ImplVulkan_CreateFontsTexture();
 
-    _main_deletion_queue.push_function([=]() {
+    _main_deletion_queue.push_function([=, this]() {
         ImGui_ImplVulkan_Shutdown();
         ImGui_ImplSDL2_Shutdown();
         ImGui::DestroyContext();

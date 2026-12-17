@@ -28,7 +28,7 @@ struct FrameData {
 class VulkanEngine {
 public:
     bool _is_initialized{ false };
-    int _frame_number{ 0 };
+    uint _frame_number{ 0 };
     bool stop_rendering{ false };
     bool resize_requested{ false };
 
