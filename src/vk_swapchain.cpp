@@ -2,7 +2,12 @@
 
 void VulkanSwapchain::init_swapchain(Context context) {
 	_context = context;
-	create_swapchain(_context.window_extent.width, _context.window_extent.height);
+
+	int drawable_width;
+	int drawable_height;
+	SDL_Vulkan_GetDrawableSize(_context.window, &drawable_width, &drawable_height);
+
+	create_swapchain(drawable_width, drawable_height);
 }
 
 void VulkanSwapchain::create_swapchain(uint32_t width, uint32_t height) {

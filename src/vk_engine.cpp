@@ -33,7 +33,7 @@ void VulkanEngine::init_vulkan() {
     context.window_extent = { 1700, 900 };
 
     context.window = SDL_CreateWindow(
-        "Pathtracer",
+        "Volumetric",
         SDL_WINDOWPOS_UNDEFINED,
         SDL_WINDOWPOS_UNDEFINED,
         context.window_extent.width,
@@ -45,7 +45,7 @@ void VulkanEngine::init_vulkan() {
 
     vkb::InstanceBuilder builder;
 
-    auto inst_ret = builder.set_app_name("Pathtracer")
+    auto inst_ret = builder.set_app_name("SIGGRAPH-Volume")
         .request_validation_layers(bUseValidationLayers)
         .use_default_debug_messenger()
         .require_api_version(1, 3, 0)
@@ -104,7 +104,11 @@ void VulkanEngine::init_vulkan() {
 
 void VulkanEngine::init_images() {
     VkFormat draw_image_format = VK_FORMAT_R16G16B16A16_SFLOAT;
-    VkExtent3D draw_image_extent = { _context.window_extent.width, _context.window_extent.height, 1 };
+    int drawable_width;
+    int drawable_height;
+    SDL_Vulkan_GetDrawableSize(_context.window, &drawable_width, &drawable_height);
+
+    VkExtent3D draw_image_extent = {drawable_width, drawable_height, 1};
 
     VkImageUsageFlags draw_image_flags{};
     draw_image_flags |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
@@ -212,7 +216,7 @@ void VulkanEngine::init_descriptors() {
         };
 
         _frames[i]._frame_descriptors = DescriptorAllocatorGrowable{};
-        _frames[i]._frame_descriptors.init(_context.device, 1000, frame_sizes);
+        _frames[i]._frame_descriptors.init(_context.device, 100, frame_sizes);
 
         _main_deletion_queue.push_function([&, i]() {
             _frames[i]._frame_descriptors.destroy_pools(_context.device);
@@ -233,7 +237,7 @@ void VulkanEngine::init_compute_pipeline() {
     VK_CHECK(vkCreatePipelineLayout(_context.device, &compute_layout, nullptr, &_compute_pipeline_layout));
 
     VkShaderModule compute_shader;
-    if (!vkutil::load_shader_module("shaders/pathtracer.comp.spv", _context.device, &compute_shader)) {
+    if (!vkutil::load_shader_module("shaders/pathtracer.slang.spv", _context.device, &compute_shader)) {
         throw std::runtime_error("Failed to load compute shader: shaders/pathtracer.comp.spv");
     }
 
@@ -311,47 +315,49 @@ void VulkanEngine::init_imgui() {
         });
 }
 
-void VulkanEngine::cleanup() {
-    if (_is_initialized) {
-        vkDeviceWaitIdle(_context.device);
+void VulkanEngine::run() {
+    SDL_Event e;
+    bool bQuit = false;
 
-        for (int i = 0; i < FRAME_OVERLAP; i++) {
-            _frames[i]._deletion_queue.flush();
+    while (!bQuit) {
+        while (SDL_PollEvent(&e) != 0) {
+            if (e.type == SDL_QUIT)
+                bQuit = true;
+
+            if (e.type == SDL_WINDOWEVENT) {
+                if (e.window.event == SDL_WINDOWEVENT_MINIMIZED) {
+                    stop_rendering = true;
+                }
+                if (e.window.event == SDL_WINDOWEVENT_RESTORED) {
+                    stop_rendering = false;
+                }
+            }
+
+            ImGui_ImplSDL2_ProcessEvent(&e);
         }
 
-        _main_deletion_queue.flush();
-        _vk_swapchain.destroy_swapchain();
+        if (stop_rendering) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            continue;
+        }
 
-        vmaDestroyAllocator(_context.allocator);
+        if (resize_requested) {
+            _vk_swapchain.resize_swapchain(resize_requested);
+        }
 
-        vkDestroySurfaceKHR(_context.instance, _context.surface, nullptr);
-        vkDestroyDevice(_context.device, nullptr);
+        ImGui_ImplVulkan_NewFrame();
+        ImGui_ImplSDL2_NewFrame();
+        ImGui::NewFrame();
 
-        vkb::destroy_debug_utils_messenger(_context.instance, _context.debug_messenger);
-        vkDestroyInstance(_context.instance, nullptr);
+        if (ImGui::Begin("Pathtracer")) {
+            ImGui::Text("Frame Time: %d ms", frame_time);
+        }
+        ImGui::End();
 
-        SDL_DestroyWindow(_context.window);
-        SDL_Quit();
+        ImGui::Render();
+
+        draw();
     }
-}
-
-void VulkanEngine::draw_compute(VkCommandBuffer cmd) {
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, _compute_pipeline);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, _compute_pipeline_layout, 0, 1, &_draw_image_descriptors, 0, nullptr);
-
-    uint32_t group_x = (_draw_extent.width + 15) / 16;
-    uint32_t group_y = (_draw_extent.height + 15) / 16;
-    vkCmdDispatch(cmd, group_x, group_y, 1);
-}
-
-void VulkanEngine::draw_imgui(VkCommandBuffer cmd, VkImageView targetImageView) {
-    VkRenderingAttachmentInfo color_attachment = vkinit::attachment_info(targetImageView, nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    color_attachment.resolveMode = VK_RESOLVE_MODE_NONE;
-    VkRenderingInfo renderInfo = vkinit::rendering_info(_draw_extent, &color_attachment, nullptr);
-
-    vkCmdBeginRendering(cmd, &renderInfo);
-    ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd);
-    vkCmdEndRendering(cmd);
 }
 
 void VulkanEngine::draw() {
@@ -369,6 +375,7 @@ void VulkanEngine::draw() {
         nullptr,
         &swapchain_image_idx
     );
+
     if (e == VK_ERROR_OUT_OF_DATE_KHR) {
         resize_requested = true;
         return;
@@ -431,49 +438,23 @@ void VulkanEngine::draw() {
     prev_time = curr_time;
 }
 
-void VulkanEngine::run() {
-    SDL_Event e;
-    bool bQuit = false;
+void VulkanEngine::draw_compute(VkCommandBuffer cmd) {
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, _compute_pipeline);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, _compute_pipeline_layout, 0, 1, &_draw_image_descriptors, 0, nullptr);
 
-    while (!bQuit) {
-        while (SDL_PollEvent(&e) != 0) {
-            if (e.type == SDL_QUIT)
-                bQuit = true;
+    uint32_t group_x = (_draw_extent.width + 15) / 16;
+    uint32_t group_y = (_draw_extent.height + 15) / 16;
+    vkCmdDispatch(cmd, group_x, group_y, 1);
+}
 
-            if (e.type == SDL_WINDOWEVENT) {
-                if (e.window.event == SDL_WINDOWEVENT_MINIMIZED) {
-                    stop_rendering = true;
-                }
-                if (e.window.event == SDL_WINDOWEVENT_RESTORED) {
-                    stop_rendering = false;
-                }
-            }
+void VulkanEngine::draw_imgui(VkCommandBuffer cmd, VkImageView targetImageView) {
+    VkRenderingAttachmentInfo color_attachment = vkinit::attachment_info(targetImageView, nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    color_attachment.resolveMode = VK_RESOLVE_MODE_NONE;
+    VkRenderingInfo renderInfo = vkinit::rendering_info(_draw_extent, &color_attachment, nullptr);
 
-            ImGui_ImplSDL2_ProcessEvent(&e);
-        }
-
-        if (stop_rendering) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            continue;
-        }
-
-        if (resize_requested) {
-            _vk_swapchain.resize_swapchain(resize_requested);
-        }
-
-        ImGui_ImplVulkan_NewFrame();
-        ImGui_ImplSDL2_NewFrame();
-        ImGui::NewFrame();
-
-        if (ImGui::Begin("Pathtracer")) {
-            ImGui::Text("Frame Time: %d ms", frame_time);
-        }
-        ImGui::End();
-
-        ImGui::Render();
-
-        draw();
-    }
+    vkCmdBeginRendering(cmd, &renderInfo);
+    ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd);
+    vkCmdEndRendering(cmd);
 }
 
 void VulkanEngine::immediate_submit(std::function<void(VkCommandBuffer cmd)>&& function) {
@@ -492,4 +473,28 @@ void VulkanEngine::immediate_submit(std::function<void(VkCommandBuffer cmd)>&& f
 
     VK_CHECK(vkQueueSubmit2(_graphics_queue, 1, &submit, _imm_fence));
     VK_CHECK(vkWaitForFences(_context.device, 1, &_imm_fence, true, 9999999999));
+}
+
+void VulkanEngine::cleanup() {
+    if (_is_initialized) {
+        vkDeviceWaitIdle(_context.device);
+
+        for (int i = 0; i < FRAME_OVERLAP; i++) {
+            _frames[i]._deletion_queue.flush();
+        }
+
+        _main_deletion_queue.flush();
+        _vk_swapchain.destroy_swapchain();
+
+        vmaDestroyAllocator(_context.allocator);
+
+        vkDestroySurfaceKHR(_context.instance, _context.surface, nullptr);
+        vkDestroyDevice(_context.device, nullptr);
+
+        vkb::destroy_debug_utils_messenger(_context.instance, _context.debug_messenger);
+        vkDestroyInstance(_context.instance, nullptr);
+
+        SDL_DestroyWindow(_context.window);
+        SDL_Quit();
+    }
 }

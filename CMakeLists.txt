@@ -29,38 +29,46 @@ add_subdirectory(third_party)
 add_subdirectory(src)
 
 # =========================================================
-# SHADERS
+# SHADERS (SLANG)
 # =========================================================
-find_program(GLSL_VALIDATOR glslangValidator
+find_program(SLANG_COMPILER slangc
     HINTS
     "$ENV{VULKAN_SDK}/Bin/"
     "$ENV{VULKAN_SDK}/Bin32/"
+    "$ENV{VULKAN_SDK}/bin/"
+    "$ENV{VULKAN_SDK}/bin32/"
+    REQUIRED
 )
 
 set(SHADER_DIR "${OUTPUT_DIR}/shaders")
 file(MAKE_DIRECTORY "${SHADER_DIR}")
 
-file(GLOB GLSL_FILES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.vert"
-    "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.frag"
-    "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.comp"
+set(SLANG_MODULE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders/modules")
+
+file(GLOB SLANG_FILES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.slang"
 )
 
-file(GLOB GLSL_INCLUDES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.glsl"
+file(GLOB SLANG_MODULES CONFIGURE_DEPENDS
+    "${SLANG_MODULE_DIR}/*.slang"
 )
 
 set(SPIRV_OUTPUTS)
 
-foreach(GLSL ${GLSL_FILES})
-    get_filename_component(FILE_NAME ${GLSL} NAME)
+foreach(SLANG ${SLANG_FILES})
+    get_filename_component(FILE_NAME ${SLANG} NAME)
     set(SPIRV_FILE "${SHADER_DIR}/${FILE_NAME}.spv")
 
     add_custom_command(
         OUTPUT "${SPIRV_FILE}"
-        COMMAND "${GLSL_VALIDATOR}" -V --target-env vulkan1.3 "${GLSL}" -o "${SPIRV_FILE}"
-        DEPENDS "${GLSL}" ${GLSL_INCLUDES}
-        COMMENT "Compiling shader ${FILE_NAME}"
+        COMMAND "${SLANG_COMPILER}"
+            "${SLANG}"
+            -target spirv
+            -profile spirv_1_6
+            -I "${SLANG_MODULE_DIR}"
+            -o "${SPIRV_FILE}"
+        DEPENDS "${SLANG}" ${SLANG_MODULES}
+        COMMENT "Compiling Slang shader ${FILE_NAME}"
     )
 
     list(APPEND SPIRV_OUTPUTS "${SPIRV_FILE}")
