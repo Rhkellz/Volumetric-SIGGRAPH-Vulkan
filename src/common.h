@@ -74,6 +74,8 @@ struct AllocatedBuffer {
 };
 
 struct PushConstants {
+    glm::vec3 sun_dir;
+    float pad1 = 0.0;
     unsigned int frame;
 };
 
@@ -86,4 +88,19 @@ struct CameraData {
     float pad3 = 0.0;
     glm::vec3 camera_right;
     float pad4 = 0.0;
+};
+
+struct SunDate {
+    int local_year;
+    int local_month;
+    int local_day;
+    int local_hour;
+    int local_minute;
+    double local_second;
+};
+
+struct Scene {
+    bool snapshot_mode = false;
+    bool lmb_held = false; 
+    SunDate date;
 };

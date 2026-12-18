@@ -1,12 +1,16 @@
 ﻿#pragma once
 
-#include "vk_types.h"
-#include "vk_images.h"
-#include "vk_buffers.h"
-#include "vk_initializers.h"
-#include "vk_descriptors.h"
-#include "vk_pipelines.h"
-#include "vk_swapchain.h"
+#include "SDL_events.h"
+#include "common.h"
+#include "vk_core/vk_images.h"
+#include "vk_core/vk_buffers.h"
+#include "vk_core/vk_initializers.h"
+#include "vk_core/vk_descriptors.h"
+#include "vk_core/vk_pipelines.h"
+#include "vk_core/vk_swapchain.h"
+
+#include "camera.h"
+#include "astronomy.h"
 
 #include "imgui.h"
 #include "imgui_impl_sdl2.h"
@@ -67,10 +71,12 @@ public:
     VkCommandBuffer _imm_command_buffer;
     VkCommandPool _imm_command_pool;
 
-    std::chrono::steady_clock::time_point prev_time = std::chrono::steady_clock::now();
-    std::chrono::steady_clock::time_point curr_time;
-    int frame_time = 0;
+    std::chrono::steady_clock::time_point _prev_time = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point _curr_time;
+    int _frame_time = 0;
 
+    Camera _camera;
+    Scene _scene;
 private:
     void init_vulkan();
     void init_buffers();
@@ -80,8 +86,10 @@ private:
     void init_pipelines();
     void init_compute_pipeline();
     void init_imgui();
+    void init_scene();
 
     void prepare_shader_data();
+    void process_input(const Uint8* state);
 
     void draw_compute(VkCommandBuffer cmd);
     void draw_imgui(VkCommandBuffer cmd, VkImageView targetImageView);

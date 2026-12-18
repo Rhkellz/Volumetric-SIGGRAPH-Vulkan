@@ -1,15 +1,25 @@
-﻿#include "vk_buffers.h"
-#include "vk_types.h"
+﻿#include "SDL_keycode.h"
+#include "SDL_scancode.h"
+#include "astronomy.h"
+#include "common.h"
 #include "vulkan/vulkan_core.h"
 #define VMA_IMPLEMENTATION
 #include "vk_mem_alloc.h"
 
-#include "vk_engine.h"
+#include "engine.h"
 
 #include <SDL.h>
 #include <SDL_vulkan.h>
 
 #include "VkBootstrap.h"
+
+
+const int kSunLocalYear = 2026;
+const int kSunLocalMonth = 8;
+const int kSunLocalDay = 21;
+const int kSunLocalHour = 6;
+const int kSunLocalMinute = 20;
+const double kSunLocalSecond = 0.0;
 
 constexpr bool bUseValidationLayers = true;
 
@@ -21,6 +31,7 @@ void VulkanEngine::init() {
     init_sync_structures();
     init_descriptors();
     init_pipelines();
+    init_scene();
     init_imgui();
 
     _is_initialized = true;
@@ -44,7 +55,7 @@ void VulkanEngine::init_vulkan() {
         window_flags
     );
 
-    prev_time = std::chrono::steady_clock::now();
+    _prev_time = std::chrono::steady_clock::now();
 
     vkb::InstanceBuilder builder;
 
@@ -319,6 +330,18 @@ void VulkanEngine::init_compute_pipeline() {
         });
 }
 
+void VulkanEngine::init_scene() {
+    _camera = Camera(glm::vec3(0.0, 0.0, 0.0), -1.5, 0.2, glm::vec3(0.0, 1.0, 0.0));
+    _scene.snapshot_mode = false;
+    _scene.lmb_held = false;
+    _scene.date.local_year = 2026;
+    _scene.date.local_month = 8;
+    _scene.date.local_day = 21;
+    _scene.date.local_hour = 6;
+    _scene.date.local_minute = 20;
+    _scene.date.local_second = 0.0;
+}
+
 void VulkanEngine::init_imgui() {
     VkDescriptorPoolSize pool_sizes[] = {
         { VK_DESCRIPTOR_TYPE_SAMPLER, 1000 },
@@ -359,7 +382,7 @@ void VulkanEngine::init_imgui() {
 
     init_info.PipelineRenderingCreateInfo = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
     init_info.PipelineRenderingCreateInfo.colorAttachmentCount = 1;
-    init_info.PipelineRenderingCreateInfo.pColorAttachmentFormats = &_draw_image.imageFormat;
+    init_info.PipelineRenderingCreateInfo.pColorAttachmentFormats = &_vk_swapchain._swapchain_image_format;
     init_info.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
 
     ImGui_ImplVulkan_Init(&init_info);
@@ -371,6 +394,26 @@ void VulkanEngine::init_imgui() {
         ImGui::DestroyContext();
         vkDestroyDescriptorPool(_context.device, imguiPool, nullptr);
         });
+}
+
+void VulkanEngine::process_input(const Uint8* state) {
+    if (state[SDL_SCANCODE_W]) _camera.move_forward();
+
+    if (state[SDL_SCANCODE_S]) _camera.move_backward();
+
+    if (state[SDL_SCANCODE_D]) _camera.move_right();
+
+    if (state[SDL_SCANCODE_A]) _camera.move_left();
+
+    if (state[SDL_SCANCODE_SPACE]) _camera.move_up();
+
+    if (state[SDL_SCANCODE_LSHIFT]) _camera.move_down();
+
+    if (state[SDL_SCANCODE_Q]) _camera.rotate_left();
+
+    if (state[SDL_SCANCODE_E]) _camera.rotate_right();
+
+    if (state[SDL_SCANCODE_C]) _scene.snapshot_mode = true; 
 }
 
 void VulkanEngine::run() {
@@ -391,6 +434,19 @@ void VulkanEngine::run() {
                 }
             }
 
+            if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
+				_scene.lmb_held = true;
+                int lx, ly;
+                SDL_GetMouseState(&lx, &ly);
+
+                _camera.last_mouse_x = (float) lx;
+                _camera.last_mouse_y = (float) ly;
+			}
+
+			if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) {
+				_scene.lmb_held = false;
+			}
+
             ImGui_ImplSDL2_ProcessEvent(&e);
         }
 
@@ -403,12 +459,26 @@ void VulkanEngine::run() {
             _vk_swapchain.resize_swapchain(resize_requested);
         }
 
+        ImGuiIO& io = ImGui::GetIO();
+
+        if (!io.WantCaptureMouse) {
+            const Uint8* state = SDL_GetKeyboardState(NULL);
+            process_input(state);
+
+            if (_scene.lmb_held) {
+                int mouse_x, mouse_y;
+                SDL_GetMouseState(&mouse_x, &mouse_y);
+                _camera.cam_update((float) mouse_x, (float) mouse_y);
+            }
+        }
+        
+
         ImGui_ImplVulkan_NewFrame();
         ImGui_ImplSDL2_NewFrame();
         ImGui::NewFrame();
 
         if (ImGui::Begin("Stats")) {
-            ImGui::Text("Frame Time: %d ms", frame_time);
+            ImGui::Text("Frame Time: %d ms", _frame_time);
         }
         ImGui::End();
 
@@ -419,11 +489,7 @@ void VulkanEngine::run() {
 }
 
 void VulkanEngine::prepare_shader_data() {
-    CameraData cam_data;
-    cam_data.camera_pos = glm::vec3(-10.0, 4.0, 0.0);
-    cam_data.camera_forward = glm::vec3(0.1, 0.1, -0.5);
-    cam_data.camera_up = glm::vec3(0.0, 1.0, 0.0);
-    cam_data.camera_right = glm::vec3(1.0, 0.0, 0.5);
+    CameraData cam_data = _camera.getData();
 
     void* data;
     vmaMapMemory(_context.allocator, get_current_frame()._camera_data_buffer.allocation, &data);
@@ -472,18 +538,18 @@ void VulkanEngine::draw() {
     vkutil::transition_image(cmd, _draw_image.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
     draw_compute(cmd);
 
-    // 2. Draw ImGui on top of _draw_image
-    vkutil::transition_image(cmd, _draw_image.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    draw_imgui(cmd, _draw_image.imageView);
-
-    // 3. Blit _draw_image into the swapchain image
-    vkutil::transition_image(cmd, _draw_image.image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    // 2. Blit _draw_image into the swapchain image
+    vkutil::transition_image(cmd, _draw_image.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     vkutil::transition_image(cmd, _vk_swapchain._swapchain_images[swapchain_image_idx], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 
     vkutil::copy_image_to_image(cmd, _draw_image.image, _vk_swapchain._swapchain_images[swapchain_image_idx], _draw_extent, _vk_swapchain._swapchain_extent);
 
+    // 3. Render imgui to the swapchain
+    vkutil::transition_image(cmd, _vk_swapchain._swapchain_images[swapchain_image_idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    draw_imgui(cmd, _vk_swapchain._swapchain_image_views[swapchain_image_idx]);
+
     // 4. Transition swapchain image to present
-    vkutil::transition_image(cmd, _vk_swapchain._swapchain_images[swapchain_image_idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    vkutil::transition_image(cmd, _vk_swapchain._swapchain_images[swapchain_image_idx], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
 
     VK_CHECK(vkEndCommandBuffer(cmd));
 
@@ -508,9 +574,9 @@ void VulkanEngine::draw() {
     }
 
     _frame_number++;
-    curr_time = std::chrono::steady_clock::now();
-    frame_time = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(curr_time - prev_time).count());
-    prev_time = curr_time;
+    _curr_time = std::chrono::steady_clock::now();
+    _frame_time = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(_curr_time - _prev_time).count());
+    _prev_time = _curr_time;
 }
 
 void VulkanEngine::draw_compute(VkCommandBuffer cmd) {
@@ -520,7 +586,9 @@ void VulkanEngine::draw_compute(VkCommandBuffer cmd) {
     VkDescriptorSet curr_cam_set = get_current_frame()._camera_data_descriptors;
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, _compute_pipeline_layout, 1, 1, &curr_cam_set, 0, nullptr);
 
-    PushConstants pc = { _frame_number };
+    Vec3 sun = SolarPositionAlgorithm::compute(_scene.date.local_year, _scene.date.local_month, _scene.date.local_day,
+        _scene.date.local_hour, _scene.date.local_minute, _scene.date.local_second);
+    PushConstants pc = {glm::vec3(sun.x, sun.y, sun.z), 0.0, _frame_number, };
 
     vkCmdPushConstants(cmd, _compute_pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushConstants), &pc);
 

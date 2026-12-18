@@ -1,6 +1,6 @@
 #pragma once
-#include "vk_types.h"
-#include "vk_initializers.h"
+#include "common.h"
+#include "vk_core/vk_initializers.h"
 #include "VkBootstrap.h"
 #include <SDL.h>
 #include <SDL_vulkan.h>

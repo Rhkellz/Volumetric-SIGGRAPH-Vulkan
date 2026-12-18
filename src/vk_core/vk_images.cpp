@@ -1,7 +1,8 @@
-#include <vk_initializers.h>
-#include "vk_images.h"
-#include "vk_buffers.h"
+#include "vk_core/vk_initializers.h"
+#include "vk_core/vk_images.h"
+#include "vk_core/vk_buffers.h"
 #include "vk_mem_alloc.h"
+#include <fmt/core.h>
 
 void vkutil::transition_image(VkCommandBuffer cmd, VkImage image, VkImageLayout currentLayout, VkImageLayout newLayout)
 {

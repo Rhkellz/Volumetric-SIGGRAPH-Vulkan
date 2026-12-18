@@ -1,9 +1,11 @@
 #pragma once
 
 #include <vector>
-#include <vk_types.h>
 #include <deque>
 #include <span>
+
+#include "common.h"
+
 
 struct DescriptorLayoutBuilder {
 

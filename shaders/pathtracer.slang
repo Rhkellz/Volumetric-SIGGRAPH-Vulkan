@@ -158,13 +158,13 @@ float3 multiScatterApprox(float3 p, float h) {
         if (hq <= 0.0) continue;
 
         float qg0, qg1;
-        if (intersectSphere(q, SUN_DIR, PLANET_CENTER, PLANET_RADIUS, qg0, qg1) && qg0 > 0.0) continue;
+        if (intersectSphere(q, push_constants.SUN_DIR, PLANET_CENTER, PLANET_RADIUS, qg0, qg1) && qg0 > 0.0) continue;
 
         float s0, s1;
-        if (!intersectSphere(q, SUN_DIR, PLANET_CENTER, ATMOSPHERE_RADIUS, s0, s1)) continue;
+        if (!intersectSphere(q, push_constants.SUN_DIR, PLANET_CENTER, ATMOSPHERE_RADIUS, s0, s1)) continue;
         float sStart = max(s0, 0.0);
         float ldR, ldM, ldO;
-        integrateOpticalDepthAtmos(q + SUN_DIR * sStart, SUN_DIR, 0.0, s1 - sStart,
+        integrateOpticalDepthAtmos(q + push_constants.SUN_DIR * sStart, push_constants.SUN_DIR, 0.0, s1 - sStart,
                               MS_INTEGRATION, 0.5, ldR, ldM, ldO);
         float3 T_sun = atmosTransmittance(ldR, ldM, ldO);
 
@@ -228,7 +228,7 @@ void traceAtmosphereAndCloud(float3 ro, float3 rd,
         odO += dzO;
 
         float jitS = rng.rand();
-        float3 sunAtt = sunTransmittance(p, SUN_DIR, jitS);
+        float3 sunAtt = sunTransmittance(p, push_constants.SUN_DIR, jitS);
 
         inscatterR += dzR * sunAtt * atmosAtt;
         inscatterM += dzM * sunAtt * atmosAtt;
@@ -262,7 +262,7 @@ void traceAtmosphereAndCloud(float3 ro, float3 rd,
             odC += dzC;
 
             float jitS = rng.rand();
-            float3 sunAtt = sunTransmittance(curr, SUN_DIR, jitS);
+            float3 sunAtt = sunTransmittance(curr, push_constants.SUN_DIR, jitS);
 
             inscatterR += dzR * sunAtt * atmosAtt * cloudAtt;
             inscatterM += dzM * sunAtt * atmosAtt * cloudAtt;
@@ -302,7 +302,7 @@ void traceAtmosphereAndCloud(float3 ro, float3 rd,
         odO += dzO;
 
         float jitS = rng.rand();
-        float3 sunAtt = sunTransmittance(p, SUN_DIR, jitS);
+        float3 sunAtt = sunTransmittance(p, push_constants.SUN_DIR, jitS);
 
         inscatterR += dzR * sunAtt * atmosAtt * cloudAtt;
         inscatterM += dzM * sunAtt * atmosAtt * cloudAtt;
@@ -354,7 +354,7 @@ void traceAtmosphere(float3 ro, float3 rd,
         odO += dzO;
 
         float jitS = rng.rand();
-        float3 sunAtt = sunTransmittance(p, SUN_DIR, jitS);
+        float3 sunAtt = sunTransmittance(p, push_constants.SUN_DIR, jitS);
 
         inscatterR += dzR * sunAtt * atmosAtt;
         inscatterM += dzM * sunAtt * atmosAtt;
@@ -386,7 +386,7 @@ void atmosRadTrans(float3 ro, float3 rd,
 
     T_atm = atmosTransmittance(aOdR, aOdM, aOdO);
 
-    float cosT = dot(rd, SUN_DIR);
+    float cosT = dot(rd, push_constants.SUN_DIR);
     atmRad = SUN_INTENSITY * SUN_COLOR * (
                        aR * BETA_RAYLEIGH * phaseRayleigh(cosT) +
                        aM * BETA_MIE * phaseMie(MIE_G, cosT)) + aMS;
@@ -465,7 +465,7 @@ float3 cloudRadiance(float3 ro, float3 rd, inout Random rng) {
             if (hitGroundFlag && tGround0 > 1e-2) {
                 float3 gP = x + rd * tGround0;
                 float3 n = normalize(gP - PLANET_CENTER);
-                bg += shadeGround(gP, n, SUN_DIR, rng.rand());
+                bg += shadeGround(gP, n, push_constants.SUN_DIR, rng.rand());
             }
 
             col += throughput * (atmRad + T_atm * bg);
@@ -490,7 +490,7 @@ float3 cloudRadiance(float3 ro, float3 rd, inout Random rng) {
         // == Next Event Estimation ==
 
         // We treat the sun as a directional light here as it should be basically infinitely far
-        float3 w_i = SUN_DIR;
+        float3 w_i = push_constants.SUN_DIR;
 
         // exit point of the cloud along the sun direction, found analytically
         float ts0, ts1;
@@ -573,7 +573,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID) {
                                    hitGroundFlag);
     if (!hitAtmo) {
         if (pixelCoord.x < imageDim.x && pixelCoord.y < imageDim.y) {
-            image[pixelCoord] = float4(tonemap(shadeSunDisk(dot(rd, SUN_DIR))), 0.0);
+            image[pixelCoord] = float4(tonemap(shadeSunDisk(dot(rd, push_constants.SUN_DIR))), 0.0);
         }
         return;
     }
@@ -610,9 +610,9 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID) {
     if (hitGroundFlag && tGround0 > 1e-2) {
         float3 gP = ro + rd * tGround0;
         float3 n = normalize(gP - PLANET_CENTER);
-        bg += shadeGround(gP, n, SUN_DIR, rng.rand());
+        bg += shadeGround(gP, n, push_constants.SUN_DIR, rng.rand());
     } else {
-        bg += shadeSunDisk(dot(rd, SUN_DIR));
+        bg += shadeSunDisk(dot(rd, push_constants.SUN_DIR));
     }
 
     // color is atmosphere color + transmittance between cam and front of cloud * cloud color +

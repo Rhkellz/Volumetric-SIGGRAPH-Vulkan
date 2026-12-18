@@ -1,4 +1,4 @@
-#include "vk_buffers.h"
+#include "vk_core/vk_buffers.h"
 
 AllocatedBuffer vkutil::create_buffer(const Context& context, size_t allocSize, VkBufferUsageFlags usage, VmaMemoryUsage memoryUsage) {
 	// create info

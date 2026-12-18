@@ -1,7 +1,7 @@
 #pragma once 
 
 #include <vulkan/vulkan.h>
-#include "vk_types.h"
+#include "common.h"
 
 namespace vkutil {
 

@@ -1,18 +1,16 @@
 ﻿module common;
 
 public struct PushConstants {
+    public float3 SUN_DIR;
+    float pad1;
     public uint frame;
 }
 
 public struct CameraData {
     public float3 camera_pos;
-    float pad1;
     public float3 camera_forward;
-    float pad2;
     public float3 camera_up;
-    float pad3;
     public float3 camera_right;
-    float pad4;
 }
 
 public static const float PI = float.getPi();
@@ -22,7 +20,6 @@ public static const float TAN_HALF_FOV = 0.37735026918962576;
 public static const float EXPOSURE = 2.3;
 
 // Sun Parameters
-public static const float3 SUN_DIR = normalize(float3(0.290204, 0.04, -0.955741));
 public static const float3 SUN_COLOR = float3(1.0, 1.0, 1.0);
 public static const float3 SUN_INTENSITY = float3(12.0); // irradiance
 public static const float SUN_ANGULAR_RADIUS = 0.01465;  // angular radius of the diska
