@@ -13,7 +13,7 @@ public:
 
 	void destroy_swapchain();
 
-	void resize_swapchain(bool& resize_requested);
+	void resize_swapchain();
 
 	void init_present_semaphores(const VkSemaphoreCreateInfo& semaphore_create_info);
 

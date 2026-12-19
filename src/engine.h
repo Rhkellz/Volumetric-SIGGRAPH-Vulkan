@@ -15,6 +15,7 @@
 #include "imgui.h"
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_vulkan.h"
+#include "vulkan/vulkan_core.h"
 
 constexpr unsigned int FRAME_OVERLAP = 2;
 
@@ -57,15 +58,21 @@ public:
     DeletionQueue _main_deletion_queue;
 
     AllocatedImage _draw_image;
-    VkExtent2D _draw_extent;
+
+    AllocatedImage _snapshot_image;
 
     DescriptorAllocator _global_descriptor_allocator;
     VkDescriptorSetLayout _draw_image_descriptor_layout;
+    VkDescriptorSetLayout _snapshot_image_descriptor_layout;
     VkDescriptorSetLayout _camera_data_descriptor_layout;
     VkDescriptorSet _draw_image_descriptors;
+    VkDescriptorSet _snapshot_image_descriptors;
 
-    VkPipeline _compute_pipeline;
-    VkPipelineLayout _compute_pipeline_layout;
+    VkPipeline _preview_pipeline;
+    VkPipelineLayout _preview_pipeline_layout;
+
+    VkPipeline _snapshot_pipeline;
+    VkPipelineLayout _snapshot_pipeline_layout;
 
     VkFence _imm_fence;
     VkCommandBuffer _imm_command_buffer;
@@ -84,14 +91,20 @@ private:
     void init_sync_structures();
     void init_descriptors();
     void init_pipelines();
-    void init_compute_pipeline();
+    void init_preview_pipeline();
+    void init_snapshot_pipeline();
     void init_imgui();
     void init_scene();
 
     void prepare_shader_data();
-    void process_input(const Uint8* state);
+    void process_input(bool& bQuit);
+    void process_continuous_input(const Uint8* state);
+    void process_resize();
 
-    void draw_compute(VkCommandBuffer cmd);
+    void dispatch_preview(VkCommandBuffer cmd);
+    void dispatch_snapshot(VkCommandBuffer cmd);
+    void draw_preview(VkCommandBuffer cmd, uint32_t swapchain_image_idx);
+    void draw_snapshot(VkCommandBuffer cmd, uint32_t swapchain_image_idx);
     void draw_imgui(VkCommandBuffer cmd, VkImageView targetImageView);
 
     void immediate_submit(std::function<void(VkCommandBuffer cmd)>&& function);

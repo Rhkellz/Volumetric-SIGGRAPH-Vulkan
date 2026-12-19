@@ -2,8 +2,9 @@
 #include "vk_core/vk_images.h"
 #include "vk_core/vk_buffers.h"
 #include "vk_mem_alloc.h"
+#include "vulkan/vulkan_core.h"
 #include <fmt/core.h>
-
+#include <iostream>
 void vkutil::transition_image(VkCommandBuffer cmd, VkImage image, VkImageLayout currentLayout, VkImageLayout newLayout)
 {
     VkImageMemoryBarrier2 imageBarrier = {};
@@ -69,6 +70,63 @@ void vkutil::copy_image_to_image(VkCommandBuffer cmd, VkImage source, VkImage de
 	blitInfo.pRegions = &blitRegion;
 
 	vkCmdBlitImage2(cmd, &blitInfo);
+}
+
+void vkutil::copy_image_to_image_center(VkCommandBuffer cmd, VkImage source, VkImage destination, VkExtent2D srcSize, VkExtent2D dstSize)
+{
+    float margin_scale = 0.925;
+    VkImageBlit2 blitRegion;
+    if (srcSize.width <= dstSize.width && srcSize.height <= dstSize.height) {
+        blitRegion = generate_centered_blit(srcSize, dstSize, margin_scale);
+    } else {
+        float scale = fmin(dstSize.width / (float) srcSize.width, dstSize.height / (float) srcSize.height);
+        blitRegion = generate_centered_blit(srcSize, dstSize, scale * margin_scale);
+    }
+
+
+	VkBlitImageInfo2 blitInfo = {};
+	blitInfo.sType = VK_STRUCTURE_TYPE_BLIT_IMAGE_INFO_2;
+	blitInfo.pNext = nullptr;
+
+	blitInfo.dstImage = destination;
+	blitInfo.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	blitInfo.srcImage = source;
+	blitInfo.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+	blitInfo.filter = VK_FILTER_LINEAR;
+	blitInfo.regionCount = 1;
+	blitInfo.pRegions = &blitRegion;
+
+	vkCmdBlitImage2(cmd, &blitInfo);
+}
+
+VkImageBlit2 vkutil::generate_centered_blit(VkExtent2D srcSize, VkExtent2D dstSize, float scale) {
+    VkImageBlit2 blitRegion = {};
+	blitRegion.sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2;
+	blitRegion.pNext = nullptr;
+
+	blitRegion.srcOffsets[1].x = srcSize.width;
+	blitRegion.srcOffsets[1].y = srcSize.height;
+	blitRegion.srcOffsets[1].z = 1;
+
+
+    blitRegion.dstOffsets[0].x = 0.5 * (dstSize.width - scale * srcSize.width);
+	blitRegion.dstOffsets[0].y = 0.5 * (dstSize.height - scale * srcSize.height);
+	blitRegion.dstOffsets[0].z = 1;
+	blitRegion.dstOffsets[1].x = 0.5 * (dstSize.width + scale * srcSize.width);
+	blitRegion.dstOffsets[1].y = 0.5 * (dstSize.height + scale * srcSize.height);
+	blitRegion.dstOffsets[1].z = 1;
+
+	blitRegion.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	blitRegion.srcSubresource.baseArrayLayer = 0;
+	blitRegion.srcSubresource.layerCount = 1;
+	blitRegion.srcSubresource.mipLevel = 0;
+
+	blitRegion.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+	blitRegion.dstSubresource.baseArrayLayer = 0;
+	blitRegion.dstSubresource.layerCount = 1;
+	blitRegion.dstSubresource.mipLevel = 0;
+
+    return blitRegion;
 }
 
 AllocatedImage vkutil::create_image(const Context& context, VkExtent3D size, VkFormat format, VkImageUsageFlags usage) {

@@ -100,7 +100,13 @@ struct SunDate {
 };
 
 struct Scene {
-    bool snapshot_mode = false;
     bool lmb_held = false; 
+
     SunDate date;
+
+    int sample_amt = 1;
+    int curr_sample = 0;
+    bool snapshot_mode = false;
+    uint32_t snapshot_width;
+    uint32_t snapshot_height;
 };

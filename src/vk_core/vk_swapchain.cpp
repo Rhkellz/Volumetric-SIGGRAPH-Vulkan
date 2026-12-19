@@ -22,7 +22,6 @@ void VulkanSwapchain::create_swapchain(uint32_t width, uint32_t height) {
 
 	vkb::Swapchain vkbSwapchain = swapchainBuilder
 		//.use_default_format_selection()
-		.set_desired_format(desiredFormat)
 		//use vsync present mode
 		.set_desired_present_mode(VK_PRESENT_MODE_FIFO_KHR) // important, vsync
 		.set_desired_extent(width, height)
@@ -45,7 +44,7 @@ void VulkanSwapchain::destroy_swapchain() {
 	}
 }
 
-void VulkanSwapchain::resize_swapchain(bool& resize_requested) {
+void VulkanSwapchain::resize_swapchain() {
 	vkDeviceWaitIdle(_context.device);
 
 	destroy_swapchain();
@@ -57,7 +56,6 @@ void VulkanSwapchain::resize_swapchain(bool& resize_requested) {
 
 	create_swapchain(_context.window_extent.width, _context.window_extent.height);
 
-	resize_requested = false;
 }
 
 void VulkanSwapchain::init_present_semaphores(const VkSemaphoreCreateInfo& semaphore_create_info) {// must be called after swapchain init!
