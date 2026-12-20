@@ -27,13 +27,13 @@ set_property(TARGET Volumetric PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_
 
 target_include_directories(Volumetric PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(Volumetric PRIVATE
-    vkbootstrap
-    vma
-    glm
-    imgui
-    fmt::fmt
     Vulkan::Vulkan
-    SDL2::SDL2
+    SDL3::SDL3
+    glm::glm
+    fmt::fmt
+    vk-bootstrap::vk-bootstrap
+    GPUOpen::VulkanMemoryAllocator
+    imgui::imgui
 )
 target_compile_definitions(Volumetric PRIVATE GLM_FORCE_DEPTH_ZERO_TO_ONE)
 

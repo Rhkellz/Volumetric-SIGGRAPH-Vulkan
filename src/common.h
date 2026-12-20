@@ -114,6 +114,4 @@ struct Scene {
     bool snapshot_mode = false;
 
     uint32_t snapshot_dim[2];
-
-    bool snapshot_frame = true;
 };

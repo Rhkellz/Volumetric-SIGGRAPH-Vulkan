@@ -1,21 +1,18 @@
-﻿#include "SDL_events.h"
-#include "SDL_keycode.h"
-#include "SDL_scancode.h"
-#include <SDL.h>
-#include <SDL_vulkan.h>
+﻿#include <SDL3/SDL.h>
+#include <SDL3/SDL_vulkan.h>
 #include "VkBootstrap.h"
 #include <iostream>
 #include "astronomy.h"
 #include "common.h"
-#include "engine_utils.h"
 #include "imgui.h"
+#include "imgui_impl_sdl3.h"
+#include "imgui_impl_vulkan.h"
 #include "vk_core/vk_images.h"
 #include "vulkan/vulkan_core.h"
 #define VMA_IMPLEMENTATION
 #include "vk_mem_alloc.h"
 
 #include "engine.h"
-
 
 const int kSunLocalYear = 2026;
 const int kSunLocalMonth = 8;
@@ -43,20 +40,26 @@ void VulkanEngine::init() {
 void VulkanEngine::init_vulkan() {
     Context context{};
 
-    SDL_Init(SDL_INIT_VIDEO);
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        std::cerr << "SDL_Init failed: " << SDL_GetError() << "\n";
+        throw std::runtime_error("Failed to initialize SDL");
+    }
 
-    SDL_WindowFlags window_flags = (SDL_WindowFlags)(SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
+    SDL_WindowFlags window_flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
 
     context.window_extent = { 1700, 900 };
 
     context.window = SDL_CreateWindow(
         "Volumetric",
-        SDL_WINDOWPOS_UNDEFINED,
-        SDL_WINDOWPOS_UNDEFINED,
         context.window_extent.width,
         context.window_extent.height,
         window_flags
     );
+
+    if (!context.window) {
+        std::cerr << "SDL_CreateWindow failed: " << SDL_GetError() << "\n";
+        throw std::runtime_error("Failed to create SDL window");
+    }
 
     _prev_time = std::chrono::steady_clock::now();
 
@@ -77,7 +80,10 @@ void VulkanEngine::init_vulkan() {
         this->immediate_submit(std::move(mutable_func));
         };
 
-    SDL_Vulkan_CreateSurface(context.window, context.instance, &context.surface);
+    if (!SDL_Vulkan_CreateSurface(context.window, context.instance, nullptr, &context.surface)) {
+        std::cerr << "SDL_Vulkan_CreateSurface failed: " << SDL_GetError() << "\n";
+        throw std::runtime_error("Failed to create Vulkan surface");
+    }
 
     // Vulkan 1.3 features
     VkPhysicalDeviceVulkan13Features features13{};
@@ -92,13 +98,22 @@ void VulkanEngine::init_vulkan() {
     features12.descriptorIndexing = true;
 
     vkb::PhysicalDeviceSelector selector{ vkb_inst };
-    auto devices = selector
+    auto devices_ret = selector
         .set_minimum_version(1, 3)
         .set_required_features_13(features13)
         .set_required_features_12(features12)
         .set_surface(context.surface)
-        .select_devices()
-        .value();
+        .select_devices();
+
+    if (!devices_ret) {
+        std::cerr << "select_devices failed: " << devices_ret.error().message() << "\n";
+        for (const std::string& reason : devices_ret.detailed_failure_reasons()) {
+            std::cerr << "  - " << reason << "\n";
+        }
+        throw std::runtime_error("Failed to select physical device");
+    }
+
+    auto devices = devices_ret.value();
 
     vkb::PhysicalDevice physical_device = devices.front();
     for (const auto& dev : devices) {
@@ -149,7 +164,7 @@ void VulkanEngine::init_scene() {
 void VulkanEngine::init_buffers() {
     int drawable_width;
     int drawable_height;
-    SDL_Vulkan_GetDrawableSize(_context.window, &drawable_width, &drawable_height);
+    SDL_GetWindowSizeInPixels(_context.window, &drawable_width, &drawable_height);
 
     _draw_image.init(_context);
     _draw_image.create_image(VK_FORMAT_R16G16B16A16_SFLOAT, static_cast<uint32_t>(drawable_width), static_cast<uint32_t>(drawable_height));
@@ -439,9 +454,10 @@ void VulkanEngine::init_imgui() {
     VK_CHECK(vkCreateDescriptorPool(_context.device, &pool_info, nullptr, &imguiPool));
 
     ImGui::CreateContext();
-    ImGui_ImplSDL2_InitForVulkan(_context.window);
+    ImGui_ImplSDL3_InitForVulkan(_context.window);
 
     ImGui_ImplVulkan_InitInfo init_info = {};
+    init_info.ApiVersion = VK_API_VERSION_1_3;
     init_info.Instance = _context.instance;
     init_info.PhysicalDevice = _context.chosen_GPU;
     init_info.Device = _context.device;
@@ -451,91 +467,83 @@ void VulkanEngine::init_imgui() {
     init_info.ImageCount = 3;
     init_info.UseDynamicRendering = true;
 
-    init_info.PipelineRenderingCreateInfo = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
-    init_info.PipelineRenderingCreateInfo.colorAttachmentCount = 1;
-    init_info.PipelineRenderingCreateInfo.pColorAttachmentFormats = &_vk_swapchain._swapchain_image_format;
-    init_info.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+    init_info.PipelineInfoMain.PipelineRenderingCreateInfo = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
+    init_info.PipelineInfoMain.PipelineRenderingCreateInfo.colorAttachmentCount = 1;
+    init_info.PipelineInfoMain.PipelineRenderingCreateInfo.pColorAttachmentFormats = &_vk_swapchain._swapchain_image_format;
+    init_info.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
 
     ImGui_ImplVulkan_Init(&init_info);
-    ImGui_ImplVulkan_CreateFontsTexture();
 
     _main_deletion_queue.push_function([=, this]() {
         ImGui_ImplVulkan_Shutdown();
-        ImGui_ImplSDL2_Shutdown();
+        ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext();
         vkDestroyDescriptorPool(_context.device, imguiPool, nullptr);
         });
 }
 
-void VulkanEngine::process_continuous_input(const Uint8* state) {
+void VulkanEngine::process_continuous_input(const bool* state) {
     if (state[SDL_SCANCODE_W]) _camera.move_forward();
-
     if (state[SDL_SCANCODE_S]) _camera.move_backward();
-
     if (state[SDL_SCANCODE_D]) _camera.move_right();
-
     if (state[SDL_SCANCODE_A]) _camera.move_left();
-
     if (state[SDL_SCANCODE_SPACE]) _camera.move_up();
-
     if (state[SDL_SCANCODE_LSHIFT]) _camera.move_down();
-
     if (state[SDL_SCANCODE_Q]) _camera.rotate_left();
-
     if (state[SDL_SCANCODE_E]) _camera.rotate_right();
 }
 
 void VulkanEngine::process_input(bool& bQuit) {
     SDL_Event e;
 
-    while (SDL_PollEvent(&e) != 0) {
-        if (e.type == SDL_QUIT)
+    while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_EVENT_QUIT)
             bQuit = true;
 
-        if (e.type == SDL_WINDOWEVENT) {
-            if (e.window.event == SDL_WINDOWEVENT_MINIMIZED) {
-                stop_rendering = true;
-            }
-            if (e.window.event == SDL_WINDOWEVENT_RESTORED) {
-                stop_rendering = false;
-            }
-            if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_RESIZED) {
-                window_resize = true;
-            }
+        if (e.type == SDL_EVENT_WINDOW_MINIMIZED) {
+            stop_rendering = true;
+        }
+        if (e.type == SDL_EVENT_WINDOW_RESTORED) {
+            stop_rendering = false;
+        }
+        if (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+            window_resize = true;
         }
 
-        if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
+        if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
             _scene.lmb_held = true;
-            int lx, ly;
+            float lx, ly;
             SDL_GetMouseState(&lx, &ly);
-            _camera.last_mouse_x = (float) lx;
-            _camera.last_mouse_y = (float) ly;
+
+            _camera.last_mouse_x = lx;
+            _camera.last_mouse_y = ly;
         }
 
-        if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) {
+        if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.button == SDL_BUTTON_LEFT) {
             _scene.lmb_held = false;
         }
 
-        if (e.type == SDL_KEYDOWN && e.key.repeat == 0 && e.key.keysym.sym == SDLK_c) {
-            _scene.snapshot_mode = true; 
+        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_C) {
+            _scene.snapshot_mode = true;
             snapshot_resize_draw = true;
+            std::cout << "snapshot mode" << std::endl;
         }
 
-        ImGui_ImplSDL2_ProcessEvent(&e);
+        ImGui_ImplSDL3_ProcessEvent(&e);
     }
 
     ImGuiIO& io = ImGui::GetIO();
 
-        if (!io.WantCaptureMouse && !_scene.snapshot_mode) {
-            const Uint8* state = SDL_GetKeyboardState(NULL);
-            process_continuous_input(state);
+    if (!io.WantCaptureMouse && !_scene.snapshot_mode) {
+        const bool* state = SDL_GetKeyboardState(nullptr);
+        process_continuous_input(state);
 
-            if (_scene.lmb_held) {
-                int mouse_x, mouse_y;
-                SDL_GetMouseState(&mouse_x, &mouse_y);
-                _camera.cam_update((float) mouse_x, (float) mouse_y);
-            }
+        if (_scene.lmb_held) {
+            float mouse_x, mouse_y;
+            SDL_GetMouseState(&mouse_x, &mouse_y);
+            _camera.cam_update(mouse_x, mouse_y);
         }
+    }
 }
 
 void VulkanEngine::run() {
@@ -550,7 +558,7 @@ void VulkanEngine::run() {
         }
 
         ImGui_ImplVulkan_NewFrame();
-        ImGui_ImplSDL2_NewFrame();
+        ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
 
         if (ImGui::Begin("Settings & Stats")) {
@@ -566,7 +574,6 @@ void VulkanEngine::run() {
             }
 
             ImGui::SeparatorText("Preview Settings");
-            ImGui::Checkbox("Outline frame", &_scene.snapshot_frame);
             ImGui::SeparatorText("Snapshot Settings");
             ImGui::BeginDisabled(_scene.snapshot_mode);
             ImGui::SetNextItemWidth(50.0);
@@ -599,7 +606,7 @@ void VulkanEngine::process_resize() {
         _vk_swapchain.resize_swapchain();
         int drawable_width;
         int drawable_height;
-        SDL_Vulkan_GetDrawableSize(_context.window, &drawable_width, &drawable_height);
+        SDL_GetWindowSizeInPixels(_context.window, &drawable_width, &drawable_height);
 
         _draw_image.resize_image(static_cast<uint32_t>(drawable_width), static_cast<uint32_t>(drawable_height));
 
@@ -644,7 +651,7 @@ void VulkanEngine::process_resize() {
     if (snapshot_done) {
         int drawable_width;
         int drawable_height;
-        SDL_Vulkan_GetDrawableSize(_context.window, &drawable_width, &drawable_height);
+        SDL_GetWindowSizeInPixels(_context.window, &drawable_width, &drawable_height);
         vkDeviceWaitIdle(_context.device);
         _draw_image.resize_image(static_cast<uint32_t>(drawable_width), static_cast<uint32_t>(drawable_height));
 

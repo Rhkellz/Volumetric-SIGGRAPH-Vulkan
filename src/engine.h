@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-#include "SDL_events.h"
+#include <SDL3/SDL.h>
 #include "common.h"
 #include "vk_core/vk_images.h"
 #include "vk_core/vk_buffers.h"
@@ -13,7 +13,7 @@
 #include "astronomy.h"
 #include "engine_utils.h"
 #include "imgui.h"
-#include "imgui_impl_sdl2.h"
+#include "imgui_impl_sdl3.h"
 #include "imgui_impl_vulkan.h"
 #include "vulkan/vulkan_core.h"
 
@@ -100,7 +100,7 @@ private:
 
     void prepare_shader_data();
     void process_input(bool& bQuit);
-    void process_continuous_input(const Uint8* state);
+    void process_continuous_input(const bool* state);
     void process_resize();
 
     void dispatch_preview(VkCommandBuffer cmd);

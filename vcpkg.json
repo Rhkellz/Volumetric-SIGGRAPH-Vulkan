@@ -1,0 +1,23 @@
+{
+  "name": "volumetric",
+  "version-string": "0.1.0",
+  "dependencies": [
+    {
+      "name": "sdl3",
+      "features": [
+        "vulkan"
+      ]
+    },
+    "glm",
+    "fmt",
+    "vk-bootstrap",
+    "vulkan-memory-allocator",
+    {
+      "name": "imgui",
+      "features": [
+        "sdl3-binding",
+        "vulkan-binding"
+      ]
+    }
+  ]
+}

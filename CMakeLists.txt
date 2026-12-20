@@ -1,10 +1,17 @@
-cmake_minimum_required(VERSION 3.12)
+cmake_minimum_required(VERSION 3.21)
 project("Volumetric")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_FIND_FRAMEWORK LAST)
+
 find_package(Vulkan REQUIRED)
+find_package(SDL3 CONFIG REQUIRED)
+find_package(glm CONFIG REQUIRED)
+find_package(fmt CONFIG REQUIRED)
+find_package(vk-bootstrap CONFIG REQUIRED)
+find_package(VulkanMemoryAllocator CONFIG REQUIRED)
+find_package(imgui CONFIG REQUIRED)
 
 # =========================================================
 # OUTPUT DIR (set BEFORE add_subdirectory so targets inherit it)
@@ -25,7 +32,6 @@ endforeach()
 # =========================================================
 # SUBDIRECTORIES
 # =========================================================
-add_subdirectory(third_party)
 add_subdirectory(src)
 
 # =========================================================

@@ -5,9 +5,9 @@ void VulkanSwapchain::init_swapchain(Context context) {
 
 	int drawable_width;
 	int drawable_height;
-	SDL_Vulkan_GetDrawableSize(_context.window, &drawable_width, &drawable_height);
+	SDL_GetWindowSizeInPixels(_context.window, &drawable_width, &drawable_height);
 
-	create_swapchain(drawable_width, drawable_height);
+	create_swapchain(static_cast<uint32_t>(drawable_width), static_cast<uint32_t>(drawable_height));
 }
 
 void VulkanSwapchain::create_swapchain(uint32_t width, uint32_t height) {
@@ -50,12 +50,11 @@ void VulkanSwapchain::resize_swapchain() {
 	destroy_swapchain();
 
 	int w, h;
-	SDL_GetWindowSize(_context.window, &w, &h);
-	_context.window_extent.width = w;
-	_context.window_extent.height = h;
+	SDL_GetWindowSizeInPixels(_context.window, &w, &h);
+	_context.window_extent.width = static_cast<uint32_t>(w);
+	_context.window_extent.height = static_cast<uint32_t>(h);
 
 	create_swapchain(_context.window_extent.width, _context.window_extent.height);
-
 }
 
 void VulkanSwapchain::init_present_semaphores(const VkSemaphoreCreateInfo& semaphore_create_info) {// must be called after swapchain init!
