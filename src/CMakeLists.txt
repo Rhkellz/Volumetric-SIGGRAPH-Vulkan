@@ -19,6 +19,8 @@ add_executable(Volumetric
     camera.cpp
     astronomy.h
     astronomy.cpp
+    engine_utils.h
+    engine_utils.cpp
 )
 
 set_property(TARGET Volumetric PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:Volumetric>")

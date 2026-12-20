@@ -1,9 +1,14 @@
 ﻿module common;
 
-public struct PushConstants {
+public struct PreviewPushConstants {
     public float3 SUN_DIR;
-    float pad1;
     public uint frame;
+}
+
+public struct SnapshotPushConstants {
+    public float3 SUN_DIR;
+    public uint frame;
+    public uint curr_sample;
 }
 
 public struct CameraData {
@@ -11,11 +16,10 @@ public struct CameraData {
     public float3 camera_forward;
     public float3 camera_up;
     public float3 camera_right;
+    public float FOV;
 }
 
 public static const float PI = float.getPi();
-
-public static const float TAN_HALF_FOV = 0.37735026918962576;
 
 public static const float EXPOSURE = 2.3;
 
@@ -89,8 +93,9 @@ public float map(float3 p) {
 
 public float3 generateRay(float2 fragCoord, uint2 imageDim, CameraData camData) {
     float2 uv = (fragCoord * 2.0 - imageDim.xy) / imageDim.y;
-    return normalize(camData.camera_forward + uv.x * TAN_HALF_FOV * camData.camera_right
-                                - uv.y * TAN_HALF_FOV * camData.camera_up);
+    float tan_half_fov = tan(PI / 360.0 * camData.FOV);
+    return normalize(camData.camera_forward + uv.x * tan_half_fov * camData.camera_right
+                                - uv.y * tan_half_fov * camData.camera_up);
 }
 
 public bool intersectSphere(float3 ro, float3 rd, float3 center, float R, out float t0, out float t1) {

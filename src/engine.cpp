@@ -7,6 +7,7 @@
 #include <iostream>
 #include "astronomy.h"
 #include "common.h"
+#include "engine_utils.h"
 #include "imgui.h"
 #include "vk_core/vk_images.h"
 #include "vulkan/vulkan_core.h"
@@ -127,7 +128,7 @@ void VulkanEngine::init_vulkan() {
 }
 
 void VulkanEngine::init_scene() {
-    _camera = Camera(glm::vec3(0.0, 0.0, 0.0), -1.5, 0.2, glm::vec3(0.0, 1.0, 0.0));
+    _camera = Camera(glm::vec3(0.0, 0.0, 0.0), -1.5, 0.2, glm::vec3(0.0, 1.0, 0.0), 90.0);
     _scene.snapshot_mode = false;
 
     _scene.lmb_held = false;
@@ -139,8 +140,8 @@ void VulkanEngine::init_scene() {
     _scene.date.local_minute = 20;
     _scene.date.local_second = 0.0;
 
-    _scene.snapshot_width = 1000;
-    _scene.snapshot_height = 1000;
+    _scene.snapshot_dim[0] = 1000;
+    _scene.snapshot_dim[1] = 1000;
     _scene.curr_sample = 0;
     _scene.sample_amt = 100;
 }
@@ -150,26 +151,15 @@ void VulkanEngine::init_buffers() {
     int drawable_height;
     SDL_Vulkan_GetDrawableSize(_context.window, &drawable_width, &drawable_height);
 
-    VkExtent3D draw_image_extent = {static_cast<uint32_t>(drawable_width), 
-        static_cast<uint32_t>(drawable_height), 1};
+    _draw_image.init(_context);
+    _draw_image.create_image(VK_FORMAT_R16G16B16A16_SFLOAT, static_cast<uint32_t>(drawable_width), static_cast<uint32_t>(drawable_height));
 
-    VkImageUsageFlags draw_image_flags{};
-    draw_image_flags |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    draw_image_flags |= VK_IMAGE_USAGE_STORAGE_BIT;
-
-    _draw_image = vkutil::create_image(_context, draw_image_extent, VK_FORMAT_R16G16B16A16_SFLOAT, draw_image_flags);
-
-    VkImageUsageFlags snapshot_image_flags{};
-    snapshot_image_flags |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    snapshot_image_flags |= VK_IMAGE_USAGE_STORAGE_BIT;
-
-    VkExtent3D snapshot_image_extent = {_scene.snapshot_width, _scene.snapshot_height, 1};
-
-    _snapshot_image = vkutil::create_image(_context, snapshot_image_extent, VK_FORMAT_R32G32B32A32_SFLOAT, snapshot_image_flags);
+    _snapshot_image.init(_context);
+    _snapshot_image.create_image(VK_FORMAT_R32G32B32A32_SFLOAT, _scene.snapshot_dim[0], _scene.snapshot_dim[1]);
 
     _main_deletion_queue.push_function([=, this]() {
-        vkutil::destroy_image(_context, _draw_image);
-        vkutil::destroy_image(_context, _snapshot_image);
+        _draw_image.destroy_image();
+        _snapshot_image.destroy_image();
         });
     
     for (int i = 0; i < FRAME_OVERLAP; i++) {
@@ -264,7 +254,7 @@ void VulkanEngine::init_descriptors() {
 
     VkDescriptorImageInfo draw_img_info{};
     draw_img_info.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-    draw_img_info.imageView = _draw_image.imageView;
+    draw_img_info.imageView = _draw_image.allocated_image.imageView;
 
     VkWriteDescriptorSet draw_image_write{};
     draw_image_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -280,7 +270,7 @@ void VulkanEngine::init_descriptors() {
 
     VkDescriptorImageInfo snapshot_img_info{};
     snapshot_img_info.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-    snapshot_img_info.imageView = _snapshot_image.imageView;
+    snapshot_img_info.imageView = _snapshot_image.allocated_image.imageView;
 
     VkWriteDescriptorSet snapshot_image_write{};
     snapshot_image_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -348,7 +338,7 @@ void VulkanEngine::init_preview_pipeline() {
 
     VkPushConstantRange push_constant{};
     push_constant.offset = 0;
-    push_constant.size = sizeof(PushConstants);
+    push_constant.size = sizeof(PreviewPushConstants);
     push_constant.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 
     compute_layout.pPushConstantRanges = &push_constant;
@@ -382,15 +372,15 @@ void VulkanEngine::init_preview_pipeline() {
 }
 
 void VulkanEngine::init_snapshot_pipeline() {
-    VkDescriptorSetLayout layouts[] = {_draw_image_descriptor_layout, _camera_data_descriptor_layout};
+    VkDescriptorSetLayout layouts[] = {_snapshot_image_descriptor_layout, _draw_image_descriptor_layout, _camera_data_descriptor_layout};
     VkPipelineLayoutCreateInfo compute_layout{};
     compute_layout.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     compute_layout.pSetLayouts = layouts;
-    compute_layout.setLayoutCount = 2;
+    compute_layout.setLayoutCount = 3;
 
     VkPushConstantRange push_constant{};
     push_constant.offset = 0;
-    push_constant.size = sizeof(PushConstants);
+    push_constant.size = sizeof(SnapshotPushConstants);
     push_constant.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
 
     compute_layout.pPushConstantRanges = &push_constant;
@@ -510,7 +500,7 @@ void VulkanEngine::process_input(bool& bQuit) {
                 stop_rendering = false;
             }
             if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_RESIZED) {
-                resize_requested = true;
+                window_resize = true;
             }
         }
 
@@ -518,7 +508,6 @@ void VulkanEngine::process_input(bool& bQuit) {
             _scene.lmb_held = true;
             int lx, ly;
             SDL_GetMouseState(&lx, &ly);
-
             _camera.last_mouse_x = (float) lx;
             _camera.last_mouse_y = (float) ly;
         }
@@ -529,7 +518,7 @@ void VulkanEngine::process_input(bool& bQuit) {
 
         if (e.type == SDL_KEYDOWN && e.key.repeat == 0 && e.key.keysym.sym == SDLK_c) {
             _scene.snapshot_mode = true; 
-            std::cout << "snapshot mode" << std::endl;
+            snapshot_resize_draw = true;
         }
 
         ImGui_ImplSDL2_ProcessEvent(&e);
@@ -565,28 +554,39 @@ void VulkanEngine::run() {
         ImGui::NewFrame();
 
         if (ImGui::Begin("Settings & Stats")) {
-            if (ImGui::BeginTable("SettingsTable", 2)) {
-                ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed);
-                ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::Text("Frame Time: %d ms", _frame_time);
 
-                ImGui::TableNextRow();
-                ImGui::TableSetColumnIndex(0);
-                ImGui::Text("Frame Time");
-                ImGui::TableSetColumnIndex(1);
-                ImGui::Text("%d ms", _frame_time);
-
-                ImGui::TableNextRow();
-                ImGui::TableSetColumnIndex(0);
-                ImGui::AlignTextToFramePadding();
-                ImGui::Text("Samples Per Pixel");
-                ImGui::TableSetColumnIndex(1);
-                ImGui::SetNextItemWidth(40.0f);
-                if (ImGui::InputInt("##SPP", &(_scene.sample_amt), 0, 0)) {
-                    if (_scene.sample_amt < 1) _scene.sample_amt = 1;
-                }
-
-                ImGui::EndTable();
+            if (ImGui::DragFloat("FOV", &_camera._FOV)) {
+                if (_camera._FOV >= 180.0) _camera._FOV = 179.99;
+                if (_camera._FOV <= 0.0) _camera._FOV = 0.01;
             }
+
+            if (ImGui::DragFloat("Move Speed", &_camera.move_speed, 0.01)) {
+                if (_camera.move_speed <= 0.0) _camera.move_speed = 0.001;
+            }
+
+            ImGui::SeparatorText("Preview Settings");
+            ImGui::Checkbox("Outline frame", &_scene.snapshot_frame);
+            ImGui::SeparatorText("Snapshot Settings");
+            ImGui::BeginDisabled(_scene.snapshot_mode);
+            ImGui::SetNextItemWidth(50.0);
+            if (ImGui::DragInt("Samples", &_scene.sample_amt)) {
+                if (_scene.sample_amt < 1) _scene.sample_amt = 1;
+            }
+
+            if (ImGui::Button("Take Snapshot")) {
+                _scene.snapshot_mode = true;
+                snapshot_resize_draw = true;
+            }
+
+            ImGui::SetNextItemWidth(100.0);
+            if (ImGui::InputScalarN("Snapshot Dimensions", ImGuiDataType_U32, _scene.snapshot_dim, 2)) {
+                if (_scene.snapshot_dim[0] <= 0 && _scene.snapshot_dim[1] <= 0) {
+                    _scene.snapshot_dim[0] = 1;
+                    _scene.snapshot_dim[1] = 1;
+                }
+            }
+            ImGui::EndDisabled();
         }
         ImGui::End();
         ImGui::Render();
@@ -595,47 +595,100 @@ void VulkanEngine::run() {
 }
 
 void VulkanEngine::process_resize() {
-    _vk_swapchain.resize_swapchain();
-    vkutil::destroy_image(_context, _draw_image);
-    int drawable_width;
-    int drawable_height;
-    SDL_Vulkan_GetDrawableSize(_context.window, &drawable_width, &drawable_height);
+    if (window_resize) {
+        _vk_swapchain.resize_swapchain();
+        int drawable_width;
+        int drawable_height;
+        SDL_Vulkan_GetDrawableSize(_context.window, &drawable_width, &drawable_height);
 
-    VkExtent3D draw_image_extent = {static_cast<uint32_t>(drawable_width), 
-        static_cast<uint32_t>(drawable_height), 1};
+        _draw_image.resize_image(static_cast<uint32_t>(drawable_width), static_cast<uint32_t>(drawable_height));
 
-    VkImageUsageFlags draw_image_flags{};
-    draw_image_flags |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-    draw_image_flags |= VK_IMAGE_USAGE_STORAGE_BIT;
+        VkDescriptorImageInfo draw_img_info{};
+        draw_img_info.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        draw_img_info.imageView = _draw_image.allocated_image.imageView;
 
-    _draw_image = vkutil::create_image(_context, draw_image_extent, VK_FORMAT_R16G16B16A16_SFLOAT, draw_image_flags);
-    
+        VkWriteDescriptorSet draw_image_write{};
+        draw_image_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        draw_image_write.dstBinding = 0;
+        draw_image_write.dstSet = _draw_image_descriptors;
+        draw_image_write.descriptorCount = 1;
+        draw_image_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        draw_image_write.pImageInfo = &draw_img_info;
 
-    VkDescriptorImageInfo draw_img_info{};
-    draw_img_info.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-    draw_img_info.imageView = _draw_image.imageView;
+        vkUpdateDescriptorSets(_context.device, 1, &draw_image_write, 0, nullptr);
 
-    VkWriteDescriptorSet draw_image_write{};
-    draw_image_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    draw_image_write.dstBinding = 0;
-    draw_image_write.dstSet = _draw_image_descriptors;
-    draw_image_write.descriptorCount = 1;
-    draw_image_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    draw_image_write.pImageInfo = &draw_img_info;
+        window_resize = false;
+    }
 
-    vkUpdateDescriptorSets(_context.device, 1, &draw_image_write, 0, nullptr);
+    if (snapshot_resize_draw) {
+        vkDeviceWaitIdle(_context.device);
+        _draw_image.resize_image(_scene.snapshot_dim[0], _scene.snapshot_dim[1]);
 
-    resize_requested = false;
+        VkDescriptorImageInfo draw_img_info{};
+        draw_img_info.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        draw_img_info.imageView = _draw_image.allocated_image.imageView;
+
+        VkWriteDescriptorSet draw_image_write{};
+        draw_image_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        draw_image_write.dstBinding = 0;
+        draw_image_write.dstSet = _draw_image_descriptors;
+        draw_image_write.descriptorCount = 1;
+        draw_image_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        draw_image_write.pImageInfo = &draw_img_info;
+
+        vkUpdateDescriptorSets(_context.device, 1, &draw_image_write, 0, nullptr);
+
+        snapshot_resize_draw = false;
+    }
+
+    if (snapshot_done) {
+        int drawable_width;
+        int drawable_height;
+        SDL_Vulkan_GetDrawableSize(_context.window, &drawable_width, &drawable_height);
+        vkDeviceWaitIdle(_context.device);
+        _draw_image.resize_image(static_cast<uint32_t>(drawable_width), static_cast<uint32_t>(drawable_height));
+
+        VkDescriptorImageInfo draw_img_info{};
+        draw_img_info.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        draw_img_info.imageView = _draw_image.allocated_image.imageView;
+
+        VkWriteDescriptorSet draw_image_write{};
+        draw_image_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        draw_image_write.dstBinding = 0;
+        draw_image_write.dstSet = _draw_image_descriptors;
+        draw_image_write.descriptorCount = 1;
+        draw_image_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        draw_image_write.pImageInfo = &draw_img_info;
+
+        vkUpdateDescriptorSets(_context.device, 1, &draw_image_write, 0, nullptr);
+
+        
+        snapshot_done = false;
+    }
+
+    if (_snapshot_image.resize_image(_scene.snapshot_dim[0], _scene.snapshot_dim[1])) {
+        VkDescriptorImageInfo snapshot_img_info{};
+        snapshot_img_info.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        snapshot_img_info.imageView = _snapshot_image.allocated_image.imageView;
+
+        VkWriteDescriptorSet snapshot_image_write{};
+        snapshot_image_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        snapshot_image_write.dstBinding = 0;
+        snapshot_image_write.dstSet = _snapshot_image_descriptors;
+        snapshot_image_write.descriptorCount = 1;
+        snapshot_image_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        snapshot_image_write.pImageInfo = &snapshot_img_info;
+
+        vkUpdateDescriptorSets(_context.device, 1, &snapshot_image_write, 0, nullptr);
+    }
 }
 
 void VulkanEngine::prepare_shader_data() {
     CameraData cam_data = _camera.getData();
-
     void* data;
+
     vmaMapMemory(_context.allocator, get_current_frame()._camera_data_buffer.allocation, &data);
-
     std::memcpy(data, &cam_data, sizeof(CameraData));
-
     vmaUnmapMemory(_context.allocator, get_current_frame()._camera_data_buffer.allocation);
 }
 
@@ -644,10 +697,7 @@ void VulkanEngine::draw() {
 
     prepare_shader_data();
 
-    // important to do this after the fence
-    if (resize_requested) {
-        process_resize();
-    }
+    process_resize();
 
     get_current_frame()._deletion_queue.flush();
     get_current_frame()._frame_descriptors.clear_pools(_context.device);
@@ -663,7 +713,7 @@ void VulkanEngine::draw() {
     );
 
     if (e == VK_ERROR_OUT_OF_DATE_KHR) {
-        resize_requested = true;
+        window_resize = true;
         return;
     }
 
@@ -693,7 +743,7 @@ void VulkanEngine::draw() {
 
     VkResult presentResult = vkQueuePresentKHR(_graphics_queue, &presentInfo);
     if (presentResult == VK_ERROR_OUT_OF_DATE_KHR) {
-        resize_requested = true;
+        window_resize = true;
     }
 
     _frame_number++;
@@ -703,16 +753,16 @@ void VulkanEngine::draw() {
 }
 
 void VulkanEngine::draw_preview(VkCommandBuffer cmd, uint32_t swapchain_image_idx) {
-    vkutil::transition_image(cmd, _draw_image.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+    vkutil::transition_image(cmd, _draw_image.allocated_image.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
     
     dispatch_preview(cmd);
     
     // Blit current image into the swapchain image
-    vkutil::transition_image(cmd, _draw_image.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    vkutil::transition_image(cmd, _draw_image.allocated_image.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     vkutil::transition_image(cmd, _vk_swapchain._swapchain_images[swapchain_image_idx], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 
-    VkExtent2D draw_extent = {_draw_image.imageExtent.width, _draw_image.imageExtent.height};
-    vkutil::copy_image_to_image(cmd, _draw_image.image, _vk_swapchain._swapchain_images[swapchain_image_idx], draw_extent, _vk_swapchain._swapchain_extent);
+    VkExtent2D draw_extent = {_draw_image.allocated_image.imageExtent.width, _draw_image.allocated_image.imageExtent.height};
+    vkutil::copy_image_to_image(cmd, _draw_image.allocated_image.image, _vk_swapchain._swapchain_images[swapchain_image_idx], draw_extent, _vk_swapchain._swapchain_extent);
 
     // Render imgui to the swapchain
     vkutil::transition_image(cmd, _vk_swapchain._swapchain_images[swapchain_image_idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -732,20 +782,22 @@ void VulkanEngine::draw_preview(VkCommandBuffer cmd, uint32_t swapchain_image_id
 }
 
 void VulkanEngine::draw_snapshot(VkCommandBuffer cmd, uint32_t swapchain_image_idx) {
-    vkutil::transition_image(cmd, _snapshot_image.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+    vkutil::transition_image(cmd, _snapshot_image.allocated_image.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+    vkutil::transition_image(cmd, _draw_image.allocated_image.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
     
     dispatch_snapshot(cmd);
 
     if (_scene.curr_sample >= _scene.sample_amt) {
         std::cout << "snapshot finished" << std::endl;
         _scene.snapshot_mode = false;
+        snapshot_done = true;
         _scene.curr_sample = 0;
     }
 
-    vkutil::transition_image(cmd, _snapshot_image.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    vkutil::transition_image(cmd, _draw_image.allocated_image.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     vkutil::transition_image(cmd, _vk_swapchain._swapchain_images[swapchain_image_idx], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 
-    VkClearColorValue clear_col = {{0.1f, 0.1f, 0.1f, 1.0f}};
+    VkClearColorValue clear_col = {{0.2f, 0.2f, 0.2f, 1.0f}};
     VkImageSubresourceRange res_range{};
     res_range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     res_range.baseMipLevel = 0;
@@ -755,9 +807,10 @@ void VulkanEngine::draw_snapshot(VkCommandBuffer cmd, uint32_t swapchain_image_i
 
     vkCmdClearColorImage(cmd, _vk_swapchain._swapchain_images[swapchain_image_idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clear_col, 1, &res_range);
 
-    // Blit snapshot image into the swapchain image
-    VkExtent2D snapshot_extent = {_snapshot_image.imageExtent.width, _snapshot_image.imageExtent.height};
-    vkutil::copy_image_to_image_center(cmd, _snapshot_image.image, _vk_swapchain._swapchain_images[swapchain_image_idx], snapshot_extent, _vk_swapchain._swapchain_extent);
+    // Blit draw image into the swapchain image
+    VkExtent2D draw_extent = {_draw_image.allocated_image.imageExtent.width, _draw_image.allocated_image.imageExtent.height};
+    vkutil::copy_image_to_image_center(cmd, _draw_image.allocated_image.image, _vk_swapchain._swapchain_images[swapchain_image_idx],
+         draw_extent, _vk_swapchain._swapchain_extent, _margin_scale);
 
     // Render imgui to the swapchain
     vkutil::transition_image(cmd, _vk_swapchain._swapchain_images[swapchain_image_idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -785,12 +838,12 @@ void VulkanEngine::dispatch_preview(VkCommandBuffer cmd) {
 
     Vec3 sun = SolarPositionAlgorithm::compute(_scene.date.local_year, _scene.date.local_month, _scene.date.local_day,
         _scene.date.local_hour, _scene.date.local_minute, _scene.date.local_second);
-    PushConstants pc = {glm::vec3(sun.x, sun.y, sun.z), 0.0, _frame_number, };
+    PreviewPushConstants pc = {glm::vec3(sun.x, sun.y, sun.z), _frame_number};
 
-    vkCmdPushConstants(cmd, _preview_pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushConstants), &pc);
+    vkCmdPushConstants(cmd, _preview_pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PreviewPushConstants), &pc);
 
-    uint32_t group_x = (_draw_image.imageExtent.width + 15) / 16;
-    uint32_t group_y = (_draw_image.imageExtent.height + 15) / 16;
+    uint32_t group_x = (_draw_image.allocated_image.imageExtent.width + 15) / 16;
+    uint32_t group_y = (_draw_image.allocated_image.imageExtent.height + 15) / 16;
     vkCmdDispatch(cmd, group_x, group_y, 1);
 }
 
@@ -798,26 +851,26 @@ void VulkanEngine::dispatch_snapshot(VkCommandBuffer cmd) {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, _snapshot_pipeline);
 
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, _snapshot_pipeline_layout, 0, 1, &_snapshot_image_descriptors, 0, nullptr);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, _snapshot_pipeline_layout, 1, 1, &_draw_image_descriptors, 0, nullptr);
     VkDescriptorSet curr_cam_set = get_current_frame()._camera_data_descriptors;
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, _snapshot_pipeline_layout, 1, 1, &curr_cam_set, 0, nullptr);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, _snapshot_pipeline_layout, 2, 1, &curr_cam_set, 0, nullptr);
 
     Vec3 sun = SolarPositionAlgorithm::compute(_scene.date.local_year, _scene.date.local_month, _scene.date.local_day,
         _scene.date.local_hour, _scene.date.local_minute, _scene.date.local_second);
-    PushConstants pc = {glm::vec3(sun.x, sun.y, sun.z), 0.0, _frame_number, };
+    SnapshotPushConstants pc = {glm::vec3(sun.x, sun.y, sun.z), _frame_number, _scene.curr_sample};
 
-    vkCmdPushConstants(cmd, _snapshot_pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushConstants), &pc);
+    vkCmdPushConstants(cmd, _snapshot_pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(SnapshotPushConstants), &pc);
     
-    uint32_t group_x = (_snapshot_image.imageExtent.width + 15) / 16;
-    uint32_t group_y = (_snapshot_image.imageExtent.height + 15) / 16;
+    uint32_t group_x = (_snapshot_image.allocated_image.imageExtent.width + 15) / 16;
+    uint32_t group_y = (_snapshot_image.allocated_image.imageExtent.height + 15) / 16;
     vkCmdDispatch(cmd, group_x, group_y, 1);
 }
 
 void VulkanEngine::draw_imgui(VkCommandBuffer cmd, VkImageView targetImageView) {
     VkRenderingAttachmentInfo color_attachment = vkinit::attachment_info(targetImageView, nullptr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     color_attachment.resolveMode = VK_RESOLVE_MODE_NONE;
-    VkExtent2D draw_extent = {_draw_image.imageExtent.width, _draw_image.imageExtent.height};
 
-    VkRenderingInfo renderInfo = vkinit::rendering_info(draw_extent, &color_attachment, nullptr);
+    VkRenderingInfo renderInfo = vkinit::rendering_info(_vk_swapchain._swapchain_extent, &color_attachment, nullptr);
 
     vkCmdBeginRendering(cmd, &renderInfo);
     ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd);

@@ -1,11 +1,12 @@
 ﻿import common;
 
-[[vk::binding(0, 0)]] RWTexture2D<float4> image;
+[[vk::binding(0, 0)]] RWTexture2D<float4> snapshot_image;
+[[vk::binding(0, 1)]] RWTexture2D<float4> preview_image;
 
-[[vk::binding(0, 1)]] ConstantBuffer<CameraData> camData;
+[[vk::binding(0, 2)]] ConstantBuffer<CameraData> camData;
 
 [vk::push_constant]
-uniform PushConstants push_constants;
+uniform SnapshotPushConstants push_constants;
 
 static const int ATM_SAMPLES = 8;
 static const int CLOUD_SAMPLES = 1;
@@ -14,6 +15,7 @@ static const int MS_STEPS = 2;
 static const int MS_INTEGRATION = 2;
 
 static const float dt = 0.1;
+
 
 float3 tonemap(float3 color) {
     float3 m = color * EXPOSURE;
@@ -555,7 +557,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID) {
     int2 pixelCoord = int2(dispatchThreadID.xy);
 
     uint2 imageDim;
-    image.GetDimensions(imageDim.x, imageDim.y);
+    snapshot_image.GetDimensions(imageDim.x, imageDim.y);
 
     Random rng;
 
@@ -573,7 +575,8 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID) {
                                    hitGroundFlag);
     if (!hitAtmo) {
         if (pixelCoord.x < imageDim.x && pixelCoord.y < imageDim.y) {
-            image[pixelCoord] = float4(tonemap(shadeSunDisk(dot(rd, push_constants.SUN_DIR))), 0.0);
+            snapshot_image[pixelCoord] = float4(shadeSunDisk(dot(rd, push_constants.SUN_DIR)), 0.0);
+            preview_image[pixelCoord] = float4(tonemap(shadeSunDisk(dot(rd, push_constants.SUN_DIR))), 0.0);
         }
         return;
     }
@@ -619,6 +622,16 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID) {
     // full atmosphere transmittance * cloud transmittance * background color
     float3 color = atmRad + T_front * cloud + T_atm * float3(T_cloud) * bg;
 
-    float4 curr_val = image[pixelCoord];
-    image[pixelCoord] = 0.5 * float4(tonemap(color), 1.0) + 0.5 * curr_val;
+    // we tonemap the draw image and show that to the screen,
+    // but not the snapshot image to preserve convergence
+    if (push_constants.curr_sample != 0) {
+        float4 accum_val = snapshot_image[pixelCoord];
+        snapshot_image[pixelCoord] = lerp(accum_val, float4(color, 1.0), float4(1.0 / float(push_constants.curr_sample)));
+
+        accum_val = preview_image[pixelCoord];
+        preview_image[pixelCoord] = lerp(accum_val, float4(tonemap(color), 1.0), float4(1.0 / float(push_constants.curr_sample)));
+    } else {
+        snapshot_image[pixelCoord] = float4(color, 1.0);
+        preview_image[pixelCoord] = float4(tonemap(color), 1.0);
+    }
 }

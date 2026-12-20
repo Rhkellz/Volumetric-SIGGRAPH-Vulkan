@@ -72,9 +72,8 @@ void vkutil::copy_image_to_image(VkCommandBuffer cmd, VkImage source, VkImage de
 	vkCmdBlitImage2(cmd, &blitInfo);
 }
 
-void vkutil::copy_image_to_image_center(VkCommandBuffer cmd, VkImage source, VkImage destination, VkExtent2D srcSize, VkExtent2D dstSize)
+void vkutil::copy_image_to_image_center(VkCommandBuffer cmd, VkImage source, VkImage destination, VkExtent2D srcSize, VkExtent2D dstSize, float margin_scale)
 {
-    float margin_scale = 0.925;
     VkImageBlit2 blitRegion;
     if (srcSize.width <= dstSize.width && srcSize.height <= dstSize.height) {
         blitRegion = generate_centered_blit(srcSize, dstSize, margin_scale);
@@ -111,7 +110,7 @@ VkImageBlit2 vkutil::generate_centered_blit(VkExtent2D srcSize, VkExtent2D dstSi
 
     blitRegion.dstOffsets[0].x = 0.5 * (dstSize.width - scale * srcSize.width);
 	blitRegion.dstOffsets[0].y = 0.5 * (dstSize.height - scale * srcSize.height);
-	blitRegion.dstOffsets[0].z = 1;
+	blitRegion.dstOffsets[0].z = 0;
 	blitRegion.dstOffsets[1].x = 0.5 * (dstSize.width + scale * srcSize.width);
 	blitRegion.dstOffsets[1].y = 0.5 * (dstSize.height + scale * srcSize.height);
 	blitRegion.dstOffsets[1].z = 1;

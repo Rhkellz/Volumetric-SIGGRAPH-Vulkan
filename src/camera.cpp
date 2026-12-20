@@ -1,8 +1,9 @@
 #include "camera.h"
 
-Camera::Camera(glm::vec3 new_pos, float init_theta, float init_phi, glm::vec3 new_world_up) {
+Camera::Camera(glm::vec3 new_pos, float init_theta, float init_phi, glm::vec3 new_world_up, float FOV) {
     theta = init_theta;
     phi = init_phi;
+    _FOV = FOV;
 
     _pos = new_pos;
     world_up = new_world_up;

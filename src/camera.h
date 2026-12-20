@@ -5,7 +5,7 @@
 class Camera {
 public:
 
-    Camera(glm::vec3 new_pos, float new_theta, float new_phi, glm::vec3 world_up);
+    Camera(glm::vec3 new_pos, float new_theta, float new_phi, glm::vec3 world_up, float FOV);
     Camera() {};
 
     void move_forward() {
@@ -56,13 +56,14 @@ public:
         data.camera_forward = _forward;
         data.camera_up = _up;
         data.camera_right = _right;
+        data.FOV = _FOV;
 
         return data;
     }
 
     float move_speed = 0.10;
     float rot_speed = 0.02;
-    float FOV = 90.0;
+    float _FOV = 90.0;
 
     float last_mouse_x;
     float last_mouse_y;

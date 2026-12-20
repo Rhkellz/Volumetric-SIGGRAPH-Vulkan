@@ -73,10 +73,15 @@ struct AllocatedBuffer {
     VmaAllocationInfo info;
 };
 
-struct PushConstants {
+struct PreviewPushConstants {
     glm::vec3 sun_dir;
-    float pad1 = 0.0;
     unsigned int frame;
+};
+
+struct SnapshotPushConstants {
+    glm::vec3 sun_dir;
+    unsigned int frame;
+    unsigned int curr_sample;
 };
 
 struct CameraData {
@@ -87,7 +92,7 @@ struct CameraData {
     glm::vec3 camera_up;
     float pad3 = 0.0;
     glm::vec3 camera_right;
-    float pad4 = 0.0;
+    float FOV;
 };
 
 struct SunDate {
@@ -105,8 +110,10 @@ struct Scene {
     SunDate date;
 
     int sample_amt = 1;
-    int curr_sample = 0;
+    unsigned int curr_sample = 0;
     bool snapshot_mode = false;
-    uint32_t snapshot_width;
-    uint32_t snapshot_height;
+
+    uint32_t snapshot_dim[2];
+
+    bool snapshot_frame = true;
 };

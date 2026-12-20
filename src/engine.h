@@ -11,7 +11,7 @@
 
 #include "camera.h"
 #include "astronomy.h"
-
+#include "engine_utils.h"
 #include "imgui.h"
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_vulkan.h"
@@ -36,10 +36,12 @@ struct FrameData {
 
 class VulkanEngine {
 public:
-    bool _is_initialized{ false };
-    uint _frame_number{ 0 };
-    bool stop_rendering{ false };
-    bool resize_requested{ false };
+    bool _is_initialized = false;
+    uint _frame_number = 0;
+    bool stop_rendering = false;
+    bool window_resize = false;
+    bool snapshot_resize_draw = false;
+    bool snapshot_done = false;
 
     void init();
     void cleanup();
@@ -57,9 +59,8 @@ public:
 
     DeletionQueue _main_deletion_queue;
 
-    AllocatedImage _draw_image;
-
-    AllocatedImage _snapshot_image;
+    ManagedImage _draw_image;
+    ManagedImage _snapshot_image;
 
     DescriptorAllocator _global_descriptor_allocator;
     VkDescriptorSetLayout _draw_image_descriptor_layout;
@@ -81,6 +82,7 @@ public:
     std::chrono::steady_clock::time_point _prev_time = std::chrono::steady_clock::now();
     std::chrono::steady_clock::time_point _curr_time;
     int _frame_time = 0;
+    float _margin_scale = 0.925; // for margin between snapshot image and window
 
     Camera _camera;
     Scene _scene;
